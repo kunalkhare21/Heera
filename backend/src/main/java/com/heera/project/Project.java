@@ -1,0 +1,116 @@
+package com.heera.project;
+
+import jakarta.persistence.*;
+import java.time.Instant;
+
+@Entity
+@Table(
+    name = "projects",
+    uniqueConstraints = {
+        @UniqueConstraint(
+            name = "uk_projects_workspace_key",
+            columnNames = {"workspace_id", "project_key"}
+        )
+    },
+    indexes = {
+        @Index(
+            name = "idx_projects_workspace_id",
+            columnList = "workspace_id"
+        )
+    }
+)
+public class Project {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @Column(name = "workspace_id", nullable = false)
+    private Long workspaceId;
+
+    @Column(nullable = false, length = 120)
+    private String name;
+
+    @Column(name = "project_key", nullable = false, length = 20)
+    private String projectKey;
+
+    @Column(columnDefinition = "TEXT")
+    private String description;
+
+    @Column(name = "created_by", nullable = false)
+    private Long createdBy;
+
+    @Column(
+        name = "created_at",
+        nullable = false,
+        insertable = false,
+        updatable = false
+    )
+    private Instant createdAt;
+
+    @Column(
+        name = "updated_at",
+        nullable = false,
+        insertable = false,
+        updatable = false
+    )
+    private Instant updatedAt;
+
+    protected Project() {
+    }
+
+    public Project(
+            Long workspaceId,
+            String name,
+            String projectKey,
+            String description,
+            Long createdBy) {
+        this.workspaceId = workspaceId;
+        this.name = name;
+        this.projectKey = projectKey;
+        this.description = description;
+        this.createdBy = createdBy;
+    }
+
+    public Long getId() {
+        return id;
+    }
+
+    public Long getWorkspaceId() {
+        return workspaceId;
+    }
+
+    public String getName() {
+        return name;
+    }
+
+    public String getProjectKey() {
+        return projectKey;
+    }
+
+    public String getDescription() {
+        return description;
+    }
+
+    public Long getCreatedBy() {
+        return createdBy;
+    }
+
+    public Instant getCreatedAt() {
+        return createdAt;
+    }
+
+    public Instant getUpdatedAt() {
+        return updatedAt;
+    }
+
+    public void updateDetails(
+            String name,
+            String projectKey,
+            String description) {
+
+        this.name = name;
+        this.projectKey = projectKey;
+        this.description = description;
+    }
+}

@@ -1,0 +1,35 @@
+# Java / Maven
+target/
+*.class
+*.log
+
+# IDE files
+.idea/
+.vscode/
+*.iml
+
+# Node / frontend build output
+node_modules/
+dist/
+
+# Local environment files and secrets
+.env
+.env.*
+!.env.example
+
+# Local diagnostic output
+/backend/startup-error.txt
+/backend/flyway-repair.log
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Local project-structure diagnostic snapshot
+/project-structure.txt
+
+# Temporary source backups
+/backend/src/main/java/com/heera/workspace/WorkspaceAdminPermissionService.java.bak
+
+# TypeScript generated build information
+*.tsbuildinfo
