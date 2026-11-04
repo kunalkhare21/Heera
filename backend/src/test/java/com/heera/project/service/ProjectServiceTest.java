@@ -1,6 +1,7 @@
 
 package com.heera.project.service;
 
+import com.heera.issue.IssueRepository;
 import com.heera.project.Project;
 import com.heera.project.ProjectRepository;
 import com.heera.workspace.WorkspaceAdminPermission;
@@ -13,12 +14,13 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import org.springframework.web.server.ResponseStatusException;
-
+import org.springframework.test.util.ReflectionTestUtils;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -30,6 +32,9 @@ class ProjectServiceTest {
 
     @Mock
     private ProjectRepository projectRepository;
+
+    @Mock
+    private IssueRepository issueRepository;
 
     @Mock
     private WorkspaceRepository workspaceRepository;
@@ -315,6 +320,166 @@ class ProjectServiceTest {
                 .save(any(Project.class));
     }
 
+    // PROJECT DELETION TESTS
+
+    @Test
+    void ownerCanDeleteProjectAndItsIssues() {
+        mockMembership("OWNER");
+        mockExistingProject();
+
+        projectService.deleteProject(
+                workspaceId, projectId, userId);
+
+        InOrder inOrder = inOrder(issueRepository, projectRepository);
+
+        inOrder.verify(issueRepository)
+                .deleteAllByProjectId(projectId);
+
+        inOrder.verify(projectRepository)
+                .delete(any(Project.class));
+
+        verify(permissionRepository, never())
+                .findByWorkspaceId(workspaceId);
+    }
+
+    @Test
+    void adminCanDeleteProjectWhenPermissionIsEnabled() {
+        mockMembership("ADMIN");
+        mockExistingProject();
+
+        WorkspaceAdminPermission permissions =
+                new WorkspaceAdminPermission(workspaceId);
+
+        permissions.updatePermissions(
+                false, false, false, false, false, false,
+                false, true, false
+        );
+
+        when(permissionRepository.findByWorkspaceId(workspaceId))
+                .thenReturn(Optional.of(permissions));
+
+        projectService.deleteProject(
+                workspaceId, projectId, userId);
+
+        verify(issueRepository).deleteAllByProjectId(projectId);
+        verify(projectRepository).delete(any(Project.class));
+    }
+
+    @Test
+    void adminCannotDeleteProjectWhenPermissionIsDisabled() {
+        mockMembership("ADMIN");
+
+        WorkspaceAdminPermission permissions =
+                new WorkspaceAdminPermission(workspaceId);
+
+        when(permissionRepository.findByWorkspaceId(workspaceId))
+                .thenReturn(Optional.of(permissions));
+
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class,
+                () -> projectService.deleteProject(
+                        workspaceId, projectId, userId)
+        );
+
+        assertEquals(403, exception.getStatusCode().value());
+
+        verify(projectRepository, never())
+                .findByIdAndWorkspaceIdForUpdate(any(), any());
+
+        verify(issueRepository, never())
+                .deleteAllByProjectId(any());
+
+        verify(projectRepository, never())
+                .delete(any(Project.class));
+    }
+
+    @Test
+    void adminCannotDeleteProjectWhenPermissionRecordIsMissing() {
+        mockMembership("ADMIN");
+
+        when(permissionRepository.findByWorkspaceId(workspaceId))
+                .thenReturn(Optional.empty());
+
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class,
+                () -> projectService.deleteProject(
+                        workspaceId, projectId, userId)
+        );
+
+        assertEquals(403, exception.getStatusCode().value());
+
+        verify(issueRepository, never())
+                .deleteAllByProjectId(any());
+
+        verify(projectRepository, never())
+                .delete(any(Project.class));
+    }
+
+    @Test
+    void memberCannotDeleteProject() {
+        mockMembership("MEMBER");
+
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class,
+                () -> projectService.deleteProject(
+                        workspaceId, projectId, userId)
+        );
+
+        assertEquals(403, exception.getStatusCode().value());
+
+        verify(permissionRepository, never())
+                .findByWorkspaceId(workspaceId);
+
+        verify(issueRepository, never())
+                .deleteAllByProjectId(any());
+
+        verify(projectRepository, never())
+                .delete(any(Project.class));
+    }
+
+    @Test
+    void deleteProjectReturnsNotFoundWhenProjectDoesNotExist() {
+        mockMembership("OWNER");
+
+        when(projectRepository.findByIdAndWorkspaceIdForUpdate(
+                projectId, workspaceId))
+                .thenReturn(Optional.empty());
+
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class,
+                () -> projectService.deleteProject(
+                        workspaceId, projectId, userId)
+        );
+
+        assertEquals(404, exception.getStatusCode().value());
+
+        verify(issueRepository, never())
+                .deleteAllByProjectId(any());
+
+        verify(projectRepository, never())
+                .delete(any(Project.class));
+    }
+
+    @Test
+    void deleteProjectDoesNotProceedWhenWorkspaceDoesNotExist() {
+        when(workspaceRepository.existsById(workspaceId))
+                .thenReturn(false);
+
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class,
+                () -> projectService.deleteProject(
+                        workspaceId, projectId, userId)
+        );
+
+        assertEquals(404, exception.getStatusCode().value());
+
+        verify(issueRepository, never())
+                .deleteAllByProjectId(any());
+
+        verify(projectRepository, never())
+                .delete(any(Project.class));
+    }
+
     // TEST HELPERS
 
     private void mockMembership(String role) {
@@ -334,13 +499,10 @@ class ProjectServiceTest {
                 "Old description",
                 userId
         );
+        ReflectionTestUtils.setField(project, "id", projectId);
 
         when(projectRepository.findByIdAndWorkspaceIdForUpdate(
                 projectId, workspaceId))
                 .thenReturn(Optional.of(project));
-
-        when(projectRepository.existsByWorkspaceIdAndProjectKey(
-                workspaceId, "NEW"))
-                .thenReturn(false);
     }
 }

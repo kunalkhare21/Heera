@@ -8,6 +8,7 @@ import com.heera.workspace.WorkspaceAdminPermissionRepository;
 import com.heera.workspace.WorkspaceMembership;
 import com.heera.workspace.WorkspaceMembershipRepository;
 import com.heera.workspace.WorkspaceRepository;
+import com.heera.issue.IssueRepository;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -24,17 +25,19 @@ public class ProjectService {
     private final WorkspaceRepository workspaceRepository;
     private final WorkspaceMembershipRepository membershipRepository;
     private final WorkspaceAdminPermissionRepository permissionRepository;
-
+    private final IssueRepository issueRepository;
     public ProjectService(
             ProjectRepository projectRepository,
             WorkspaceRepository workspaceRepository,
             WorkspaceMembershipRepository membershipRepository,
-            WorkspaceAdminPermissionRepository permissionRepository) {
+            WorkspaceAdminPermissionRepository permissionRepository,
+            IssueRepository issueRepository) {
 
         this.projectRepository = projectRepository;
         this.workspaceRepository = workspaceRepository;
         this.membershipRepository = membershipRepository;
         this.permissionRepository = permissionRepository;
+        this.issueRepository = issueRepository;
     }
 
     @Transactional(readOnly = true)
@@ -128,6 +131,29 @@ public class ProjectService {
         return projectRepository.save(project);
     }
 
+    @Transactional
+        public void deleteProject(
+                Long workspaceId,
+                Long projectId,
+                Long userId) {
+
+        WorkspaceMembership membership =
+                requireWorkspaceMembership(workspaceId, userId);
+
+        requireProjectDeletionPermission(workspaceId, membership);
+
+        Project project = projectRepository
+                .findByIdAndWorkspaceIdForUpdate(projectId, workspaceId)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND,
+                        "Project not found"));
+
+        // Delete associated issues before deleting the project.
+        issueRepository.deleteAllByProjectId(project.getId());
+
+        projectRepository.delete(project);
+        }
+
     private void requireProjectCreationPermission(
             Long workspaceId,
             WorkspaceMembership membership) {
@@ -178,6 +204,31 @@ public class ProjectService {
                 HttpStatus.FORBIDDEN,
                 "You do not have permission to update project settings");
     }
+
+    private void requireProjectDeletionPermission(
+                Long workspaceId,
+                WorkspaceMembership membership) {
+
+        String role = membership.getRole();
+
+        if ("OWNER".equalsIgnoreCase(role)) {
+                return;
+        }
+
+        if ("ADMIN".equalsIgnoreCase(role)) {
+                WorkspaceAdminPermission permissions =
+                        permissionRepository.findByWorkspaceId(workspaceId)
+                                .orElse(null);
+
+                if (permissions != null && permissions.canDeleteProjects()) {
+                return;
+                }
+        }
+
+        throw new ResponseStatusException(
+                HttpStatus.FORBIDDEN,
+                "You do not have permission to delete projects");
+        }
 
     private String validateName(String name) {
 

@@ -67,4 +67,18 @@ public class ProjectController {
                 request.description()
         );
     }
+
+    @DeleteMapping("/{projectId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteProject(
+            @PathVariable Long workspaceId,
+            @PathVariable Long projectId,
+            @AuthenticationPrincipal User user) {
+
+        projectService.deleteProject(
+                workspaceId,
+                projectId,
+                user.getId()
+        );
+    }
 }
