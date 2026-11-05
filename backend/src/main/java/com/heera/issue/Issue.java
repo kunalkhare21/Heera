@@ -96,6 +96,24 @@ public class Issue {
         this.assigneeId = assigneeId;
     }
 
+    public void updateDetails(
+            String summary,
+            String description,
+            String issueType,
+            String priority,
+            Long assigneeId) {
+
+        this.summary = summary;
+        this.description = description;
+        this.issueType = issueType;
+        this.priority = priority;
+        this.assigneeId = assigneeId;
+    }
+
+    public void changeStatus(String status) {
+        this.status = status;
+    }
+
     public Long getId() {
         return id;
     }

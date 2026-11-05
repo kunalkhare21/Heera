@@ -1,7 +1,9 @@
 package com.heera.issue;
 
+import com.heera.issue.dto.ChangeIssueStatusRequest;
 import com.heera.issue.dto.CreateIssueRequest;
 import com.heera.issue.dto.IssueResponse;
+import com.heera.issue.dto.UpdateIssueRequest;
 import com.heera.issue.service.IssueService;
 import com.heera.user.User;
 
@@ -47,6 +49,40 @@ public class IssueController {
         return issueService.createIssue(
                 workspaceId,
                 projectId,
+                user.getId(),
+                request
+        );
+    }
+
+    @PutMapping("/{issueId}")
+    public IssueResponse updateIssue(
+            @PathVariable Long workspaceId,
+            @PathVariable Long projectId,
+            @PathVariable Long issueId,
+            @AuthenticationPrincipal User user,
+            @Valid @RequestBody UpdateIssueRequest request) {
+
+        return issueService.updateIssue(
+                workspaceId,
+                projectId,
+                issueId,
+                user.getId(),
+                request
+        );
+    }
+
+    @PatchMapping("/{issueId}/status")
+    public IssueResponse changeIssueStatus(
+            @PathVariable Long workspaceId,
+            @PathVariable Long projectId,
+            @PathVariable Long issueId,
+            @AuthenticationPrincipal User user,
+            @Valid @RequestBody ChangeIssueStatusRequest request) {
+
+        return issueService.changeIssueStatus(
+                workspaceId,
+                projectId,
+                issueId,
                 user.getId(),
                 request
         );

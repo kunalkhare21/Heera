@@ -1,4 +1,3 @@
-
 package com.heera.common.config;
 
 import org.junit.jupiter.api.Test;
@@ -12,7 +11,10 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest
+@SpringBootTest(properties = {
+        "app.jwt.secret=MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
+        "app.jwt.expiration-ms=86400000"
+})
 @AutoConfigureMockMvc
 class SecurityConfigTest {
 

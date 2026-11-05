@@ -2,8 +2,10 @@ package com.heera.issue.service;
 
 import com.heera.issue.Issue;
 import com.heera.issue.IssueRepository;
+import com.heera.issue.dto.ChangeIssueStatusRequest;
 import com.heera.issue.dto.CreateIssueRequest;
 import com.heera.issue.dto.IssueResponse;
+import com.heera.issue.dto.UpdateIssueRequest;
 import com.heera.project.Project;
 import com.heera.project.ProjectRepository;
 import com.heera.user.UserRepository;
@@ -69,22 +71,12 @@ public class IssueService {
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND, "Project not found"));
 
-        if (request.assigneeId() != null
-                && (!userRepository.existsById(request.assigneeId())
-                || !membershipRepository.existsByWorkspaceIdAndUserId(
-                        workspaceId, request.assigneeId()))) {
-            throw new ResponseStatusException(
-                    HttpStatus.BAD_REQUEST,
-                    "Assignee must be a member of this workspace");
-        }
+        validateAssignee(workspaceId, request.assigneeId());
 
         Long nextIssueNumber =
                 issueRepository.findMaxIssueNumberByProjectId(projectId) + 1;
 
-        String description = request.description() == null
-                || request.description().isBlank()
-                ? null
-                : request.description().trim();
+        String description = normalizeDescription(request.description());
 
         Issue issue = new Issue(
                 project.getId(),
@@ -100,6 +92,72 @@ public class IssueService {
 
         Issue savedIssue = issueRepository.save(issue);
         return toResponse(savedIssue, project);
+    }
+
+    @Transactional
+    public IssueResponse updateIssue(
+            Long workspaceId,
+            Long projectId,
+            Long issueId,
+            Long userId,
+            UpdateIssueRequest request) {
+
+        requireWorkspaceMembership(workspaceId, userId);
+        Project project = requireProject(workspaceId, projectId);
+        Issue issue = requireIssue(projectId, issueId);
+
+        validateAssignee(workspaceId, request.assigneeId());
+
+        issue.updateDetails(
+                request.summary().trim(),
+                normalizeDescription(request.description()),
+                request.issueType().name(),
+                request.priority().name(),
+                request.assigneeId()
+        );
+
+        return toResponse(issue, project);
+    }
+
+    @Transactional
+    public IssueResponse changeIssueStatus(
+            Long workspaceId,
+            Long projectId,
+            Long issueId,
+            Long userId,
+            ChangeIssueStatusRequest request) {
+
+        requireWorkspaceMembership(workspaceId, userId);
+        Project project = requireProject(workspaceId, projectId);
+        Issue issue = requireIssue(projectId, issueId);
+
+        issue.changeStatus(request.status().name());
+
+        return toResponse(issue, project);
+    }
+
+    private void validateAssignee(Long workspaceId, Long assigneeId) {
+        if (assigneeId != null
+                && (!userRepository.existsById(assigneeId)
+                || !membershipRepository.existsByWorkspaceIdAndUserId(
+                        workspaceId, assigneeId))) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Assignee must be a member of this workspace");
+        }
+    }
+
+    private String normalizeDescription(String description) {
+        return description == null || description.isBlank()
+                ? null
+                : description.trim();
+    }
+
+    private Issue requireIssue(Long projectId, Long issueId) {
+        return issueRepository
+                .findByIdAndProjectId(issueId, projectId)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND, "Issue not found"));
     }
 
     private IssueResponse toResponse(Issue issue, Project project) {
