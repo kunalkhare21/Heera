@@ -2,9 +2,14 @@ package com.heera.workspace;
 
 import com.heera.user.User;
 import com.heera.user.UserRepository;
+import com.heera.project.Project;
+import com.heera.project.service.ProjectService;
+import java.util.List;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
@@ -37,6 +42,9 @@ class WorkspaceControllerTest {
     private WorkspaceAdminPermissionRepository permissionRepository;
 
     @Mock
+    private ProjectService projectService;
+
+    @Mock
     private User authenticatedUser;
 
     @Mock
@@ -51,7 +59,8 @@ class WorkspaceControllerTest {
                 workspaceRepository,
                 userRepository,
                 invitationRepository,
-                permissionRepository
+                permissionRepository,
+                projectService
         );
     }
 
@@ -240,6 +249,58 @@ class WorkspaceControllerTest {
                 .findAllByWorkspaceId(workspaceId);
 
         verify(userRepository, never()).findById(any());
+    }
+
+
+    @Test
+    void ownerDeletesWorkspaceAfterDeletingAllProjects() {
+        Long workspaceId = 1L;
+        Long ownerUserId = 10L;
+        Long projectId = 5L;
+
+        when(authenticatedUser.getId()).thenReturn(ownerUserId);
+
+        WorkspaceMembership ownerMembership =
+                new WorkspaceMembership(workspaceId, ownerUserId, "OWNER");
+
+        when(membershipRepository.findByWorkspaceIdAndUserId(
+                workspaceId, ownerUserId))
+                .thenReturn(Optional.of(ownerMembership));
+
+        // The owner must have another workspace.
+        when(membershipRepository.findAllByUserId(ownerUserId))
+                .thenReturn(List.of(
+                        ownerMembership,
+                        mock(WorkspaceMembership.class)
+                ));
+
+        Workspace workspace = mock(Workspace.class);
+        when(workspaceRepository.findById(workspaceId))
+                .thenReturn(Optional.of(workspace));
+
+        Project project = mock(Project.class);
+        when(project.getId()).thenReturn(projectId);
+
+        when(projectService.listProjects(workspaceId, ownerUserId))
+                .thenReturn(List.of(project));
+
+        controller.deleteWorkspace(workspaceId, authenticatedUser);
+
+        // Verify the deletion order.
+        InOrder inOrder = inOrder(
+                projectService,
+                invitationRepository,
+                membershipRepository,
+                workspaceRepository
+        );
+
+        inOrder.verify(projectService).listProjects(workspaceId, ownerUserId);
+        inOrder.verify(projectService).deleteProject(
+                workspaceId, projectId, ownerUserId
+        );
+        inOrder.verify(invitationRepository).deleteAllByWorkspaceId(workspaceId);
+        inOrder.verify(membershipRepository).deleteAllByWorkspaceId(workspaceId);
+        inOrder.verify(workspaceRepository).delete(workspace);
     }
 
     @Test

@@ -3,6 +3,7 @@ package com.heera.workspace;
 
 import com.heera.user.User;
 import com.heera.user.UserRepository;
+import com.heera.project.service.ProjectService;
 import jakarta.validation.Valid;
 
 import org.springframework.http.HttpStatus;
@@ -34,18 +35,21 @@ public class WorkspaceController {
     private final UserRepository userRepository;
     private final WorkspaceInvitationRepository invitationRepository;
     private final WorkspaceAdminPermissionRepository permissionRepository;
+    private final ProjectService projectService;
     
     public WorkspaceController(
             WorkspaceMembershipRepository membershipRepository,
             WorkspaceRepository workspaceRepository,
             UserRepository userRepository,
             WorkspaceInvitationRepository invitationRepository,
-            WorkspaceAdminPermissionRepository permissionRepository) {
+            WorkspaceAdminPermissionRepository permissionRepository,
+            ProjectService projectService) {
         this.membershipRepository = membershipRepository;
         this.workspaceRepository = workspaceRepository;
         this.userRepository = userRepository;
         this.invitationRepository = invitationRepository;
         this.permissionRepository = permissionRepository;
+        this.projectService = projectService;
     }
     private void requireWorkspacePermission(
                 Long workspaceId,
@@ -406,8 +410,21 @@ public class WorkspaceController {
                         "Workspace not found"
                 ));
 
+        // Delete all projects and their associated issues first.
+        projectService.listProjects(id, user.getId())
+                .forEach(project ->
+                        projectService.deleteProject(
+                                id,
+                                project.getId(),
+                                user.getId()
+                        )
+                );
+
+        // Delete workspace invitations and memberships.
         invitationRepository.deleteAllByWorkspaceId(id);
         membershipRepository.deleteAllByWorkspaceId(id);
+
+        // Delete the workspace last.
         workspaceRepository.delete(workspace);
     }
 
