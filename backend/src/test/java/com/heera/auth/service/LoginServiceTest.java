@@ -1,7 +1,7 @@
-
 package com.heera.auth.service;
 
 import com.heera.auth.dto.LoginRequest;
+import com.heera.user.AccountStatus;
 import com.heera.user.User;
 import com.heera.user.UserRepository;
 
@@ -54,6 +54,7 @@ class LoginServiceTest {
         when(passwordEncoder.matches("correct-password", "stored-hash"))
                 .thenReturn(true);
         when(user.getPasswordHash()).thenReturn("stored-hash");
+        when(user.getAccountStatus()).thenReturn(AccountStatus.ACTIVE);
         when(user.getId()).thenReturn(1L);
         when(user.getFullName()).thenReturn("Test User");
         when(user.getEmail()).thenReturn("kunal@example.com");
@@ -90,6 +91,30 @@ class LoginServiceTest {
                         new LoginRequest(
                                 "kunal@example.com",
                                 "wrong-password"
+                        )
+                )
+        );
+
+        verify(jwtService, never()).generateToken(any(User.class));
+    }
+
+    @Test
+    void loginRejectsInactiveUser() {
+        User user = mock(User.class);
+
+        when(userRepository.findByEmail("kunal@example.com"))
+                .thenReturn(Optional.of(user));
+        when(user.getPasswordHash()).thenReturn("stored-hash");
+        when(user.getAccountStatus()).thenReturn(AccountStatus.INACTIVE);
+        when(passwordEncoder.matches("correct-password", "stored-hash"))
+                .thenReturn(true);
+
+        assertThrows(
+                LoginService.InvalidCredentialsException.class,
+                () -> loginService.login(
+                        new LoginRequest(
+                                "kunal@example.com",
+                                "correct-password"
                         )
                 )
         );

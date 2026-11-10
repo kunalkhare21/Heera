@@ -1,13 +1,15 @@
+
 import { useEffect, useState, type FormEvent } from 'react';
 import {
-  Activity, ArrowRight, Bell, CheckCircle2, CircleHelp, FolderKanban,
+  Activity, ArrowRight, Bell, CheckCircle2, ChevronDown, FolderKanban,
   LayoutDashboard, ListTodo, LogOut, Plus, RefreshCw, Search, Settings,
-  ShieldCheck, Users, X, Bug, Zap, ChevronDown
+  ShieldCheck, Users, X, Bug, Zap, MessageSquare, Clock, Pencil, Trash2
 } from 'lucide-react';
 import {
   api, clearSession, getStoredUser, getStoredWorkspace, getToken,
   saveLogin, saveRegistration, type AuthUser, type Issue, type Project,
-  type RegisterResponse
+  type RegisterResponse, type IssueComment, type IssueActivity,
+  type WorkspaceMember, type IssueStatus, type WorkspaceInvitation, type WorkspaceRole, type WorkspaceAdminPermissions
 } from './services/api';
 
 type AuthMode = 'login' | 'register';
@@ -32,6 +34,7 @@ function App() {
   const [projects, setProjects] = useState<Project[]>([]);
   const [selectedProjectId, setSelectedProjectId] = useState<number | null>(null);
   const [issues, setIssues] = useState<Issue[]>([]);
+  const [issueSearch, setIssueSearch] = useState('');
   const [loadingData, setLoadingData] = useState(false);
   const [showProjectForm, setShowProjectForm] = useState(false);
   const [showIssueForm, setShowIssueForm] = useState(false);
@@ -45,6 +48,28 @@ function App() {
   const [issueType, setIssueType] = useState<Issue['issueType']>('TASK');
   const [priority, setPriority] = useState<Issue['priority']>('MEDIUM');
 
+  // Issue detail, comments and activity state
+  const [selectedIssue, setSelectedIssue] = useState<Issue | null>(null);
+  const [members, setMembers] = useState<WorkspaceMember[]>([]);
+  const [comments, setComments] = useState<IssueComment[]>([]);
+  const [activity, setActivity] = useState<IssueActivity[]>([]);
+  const [commentDraft, setCommentDraft] = useState('');
+  const [editingCommentId, setEditingCommentId] = useState<number | null>(null);
+  const [editingCommentContent, setEditingCommentContent] = useState('');
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailBusy, setDetailBusy] = useState(false);
+  const [detailError, setDetailError] = useState('');
+
+  // Teams page state - kept separate from issue-detail members
+  const [activeView, setActiveView] = useState<'overview' | 'projects' | 'issues' | 'teams' | 'settings'>('overview');
+  const [teamMembers, setTeamMembers] = useState<WorkspaceMember[]>([]);
+  const [teamInvitations, setTeamInvitations] = useState<WorkspaceInvitation[]>([]);
+  const [teamPermissions, setTeamPermissions] = useState<WorkspaceAdminPermissions | null>(null);
+  const [teamLoading, setTeamLoading] = useState(false);
+  const [teamBusy, setTeamBusy] = useState(false);
+  const [teamError, setTeamError] = useState('');
+  const [inviteEmail, setInviteEmail] = useState('');
+  const [inviteRole, setInviteRole] = useState<WorkspaceRole>('MEMBER');
   const workspaceId = workspace?.workspaceId;
 
   useEffect(() => {
@@ -81,6 +106,7 @@ function App() {
     }
 
     let cancelled = false;
+
     api.listIssues(workspaceId, selectedProjectId)
       .then((items) => {
         if (!cancelled) setIssues(items);
@@ -91,6 +117,405 @@ function App() {
 
     return () => { cancelled = true; };
   }, [workspaceId, selectedProjectId]);
+
+  useEffect(() => {
+    if (!user || !workspaceId || activeView !== 'teams') return;
+
+    const currentWorkspaceId = workspaceId;
+    let cancelled = false;
+
+    async function loadTeamsData() {
+      setTeamLoading(true);
+      setTeamError('');
+
+      try {
+        const [memberItems, invitationItems] = await Promise.all([
+          api.listWorkspaceMembers(currentWorkspaceId),
+          api.listMyInvitations()
+        ]);
+
+        if (cancelled) return;
+
+        setTeamMembers(memberItems);
+        setTeamInvitations(
+          invitationItems.filter(
+            (invitation) =>
+              invitation.workspaceId === workspaceId &&
+              invitation.status === 'PENDING'
+          )
+        );
+
+        const currentRole = workspace?.role?.toUpperCase();
+
+        if (currentRole === 'OWNER' || currentRole === 'ADMIN') {
+          try {
+            const permissions = await api.getWorkspaceAdminPermissions(currentWorkspaceId);
+            if (!cancelled) setTeamPermissions(permissions);
+          } catch {
+            if (!cancelled) setTeamPermissions(null);
+          }
+        } else {
+          setTeamPermissions(null);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setTeamError(
+            err instanceof Error ? err.message : 'Could not load team information.'
+          );
+        }
+      } finally {
+        if (!cancelled) setTeamLoading(false);
+      }
+    }
+
+    loadTeamsData();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [user, workspaceId, activeView, workspace?.role]);
+  async function handleSendInvitation(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!workspaceId) return;
+
+    setTeamBusy(true);
+    setTeamError('');
+
+    try {
+      const invitation = await api.createWorkspaceInvitation(
+        workspaceId,
+        inviteEmail.trim(),
+        inviteRole
+      );
+
+      setInviteEmail('');
+      setInviteRole('MEMBER');
+      setNotice(`Invitation sent to ${invitation.inviteeEmail}.`);
+    } catch (err) {
+      setTeamError(err instanceof Error ? err.message : 'Could not send invitation.');
+    } finally {
+      setTeamBusy(false);
+    }
+  }
+
+  async function handleAddTeamMember(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!workspaceId) return;
+
+    setTeamBusy(true);
+    setTeamError('');
+
+    try {
+      const addedMember = await api.addWorkspaceMember(workspaceId, inviteEmail.trim());
+
+      setTeamMembers((items) => [
+        ...items.filter((item) => item.userId !== addedMember.userId),
+        addedMember
+      ]);
+      setInviteEmail('');
+      setNotice(`${addedMember.fullName} added to the workspace.`);
+    } catch (err) {
+      setTeamError(err instanceof Error ? err.message : 'Could not add workspace member.');
+    } finally {
+      setTeamBusy(false);
+    }
+  }
+
+  async function handleTeamRoleChange(userId: number, role: WorkspaceRole) {
+    if (!workspaceId) return;
+
+    setTeamBusy(true);
+    setTeamError('');
+
+    try {
+      const updatedMember = await api.updateWorkspaceMemberRole(
+        workspaceId,
+        userId,
+        role
+      );
+
+      setTeamMembers((items) =>
+        items.map((item) => item.userId === userId ? updatedMember : item)
+      );
+      setNotice('Member role updated successfully.');
+    } catch (err) {
+      setTeamError(err instanceof Error ? err.message : 'Could not update member role.');
+    } finally {
+      setTeamBusy(false);
+    }
+  }
+
+  async function handleRemoveTeamMember(member: WorkspaceMember) {
+    if (!workspaceId) return;
+
+    const confirmed = window.confirm(
+      `Remove ${member.fullName} from this workspace?`
+    );
+    if (!confirmed) return;
+
+    setTeamBusy(true);
+    setTeamError('');
+
+    try {
+      await api.removeWorkspaceMember(workspaceId, member.userId);
+
+      setTeamMembers((items) =>
+        items.filter((item) => item.userId !== member.userId)
+      );
+      setNotice(`${member.fullName} removed from the workspace.`);
+    } catch (err) {
+      setTeamError(err instanceof Error ? err.message : 'Could not remove workspace member.');
+    } finally {
+      setTeamBusy(false);
+    }
+  }
+
+  async function handleAcceptInvitation(invitation: WorkspaceInvitation) {
+    setTeamBusy(true);
+    setTeamError('');
+
+    try {
+      await api.acceptWorkspaceInvitation(invitation.id);
+
+      setTeamInvitations((items) =>
+        items.filter((item) => item.id !== invitation.id)
+      );
+
+      setNotice(`You joined ${invitation.workspaceName}. Connect to that workspace to continue.`);
+    } catch (err) {
+      setTeamError(err instanceof Error ? err.message : 'Could not accept invitation.');
+    } finally {
+      setTeamBusy(false);
+    }
+  }
+
+  async function handleDeclineInvitation(invitationId: number) {
+    setTeamBusy(true);
+    setTeamError('');
+
+    try {
+      await api.declineWorkspaceInvitation(invitationId);
+
+      setTeamInvitations((items) =>
+        items.filter((item) => item.id !== invitationId)
+      );
+      setNotice('Invitation declined.');
+    } catch (err) {
+      setTeamError(err instanceof Error ? err.message : 'Could not decline invitation.');
+    } finally {
+      setTeamBusy(false);
+    }
+  }
+  async function loadIssueDetails(issue: Issue) {
+    if (!workspaceId || !selectedProjectId) return;
+
+    setSelectedIssue(issue);
+    setComments([]);
+    setActivity([]);
+    setCommentDraft('');
+    setEditingCommentId(null);
+    setDetailError('');
+    setDetailLoading(true);
+
+    try {
+      const [commentItems, activityItems, memberItems] = await Promise.all([
+        api.listComments(workspaceId, selectedProjectId, issue.id),
+        api.listIssueActivity(workspaceId, selectedProjectId, issue.id),
+        api.listWorkspaceMembers(workspaceId)
+      ]);
+
+      setComments(commentItems);
+      setActivity(activityItems);
+      setMembers(memberItems);
+    } catch (err) {
+      setDetailError(err instanceof Error ? err.message : 'Could not load issue details.');
+    } finally {
+      setDetailLoading(false);
+    }
+  }
+
+  function closeIssueDetails() {
+    setSelectedIssue(null);
+    setComments([]);
+    setActivity([]);
+    setCommentDraft('');
+    setEditingCommentId(null);
+    setEditingCommentContent('');
+    setDetailError('');
+    setMembers([]);
+  }
+
+  async function refreshIssueDetails() {
+    if (!workspaceId || !selectedProjectId || !selectedIssue) return;
+
+    const issueId = selectedIssue.id;
+
+    const [commentItems, activityItems, issueItems] = await Promise.all([
+      api.listComments(workspaceId, selectedProjectId, issueId),
+      api.listIssueActivity(workspaceId, selectedProjectId, issueId),
+      api.listIssues(workspaceId, selectedProjectId)
+    ]);
+
+    setComments(commentItems);
+    setActivity(activityItems);
+    setIssues(issueItems);
+
+    const refreshedIssue = issueItems.find(
+      (issue) => issue.id === issueId
+    );
+
+    if (refreshedIssue) {
+      setSelectedIssue(refreshedIssue);
+    }
+  }
+
+  async function handleAssigneeChange(assigneeId: number | null) {
+    if (!workspaceId || !selectedProjectId || !selectedIssue) return;
+
+    setDetailBusy(true);
+    setDetailError('');
+
+    try {
+      const updated = await api.updateIssue(
+        workspaceId,
+        selectedProjectId,
+        selectedIssue.id,
+        {
+          summary: selectedIssue.summary,
+          description: selectedIssue.description,
+          issueType: selectedIssue.issueType,
+          priority: selectedIssue.priority,
+          assigneeId
+        }
+      );
+
+      setSelectedIssue(updated);
+      setIssues((items) =>
+        items.map((item) => item.id === updated.id ? updated : item)
+      );
+
+      await refreshIssueDetails();
+    } catch (err) {
+      setDetailError(err instanceof Error ? err.message : 'Could not update assignee.');
+    } finally {
+      setDetailBusy(false);
+    }
+  }
+
+  async function handleIssueStatusChange(status: IssueStatus) {
+    if (!workspaceId || !selectedProjectId || !selectedIssue) return;
+
+    setDetailBusy(true);
+    setDetailError('');
+
+    try {
+      const updated = await api.changeIssueStatus(
+        workspaceId,
+        selectedProjectId,
+        selectedIssue.id,
+        status
+      );
+
+      setSelectedIssue(updated);
+      setIssues((items) =>
+        items.map((item) => item.id === updated.id ? updated : item)
+      );
+
+      await refreshIssueDetails();
+    } catch (err) {
+      setDetailError(err instanceof Error ? err.message : 'Could not update issue status.');
+    } finally {
+      setDetailBusy(false);
+    }
+  }
+  async function handleCreateComment(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+
+    if (!workspaceId || !selectedProjectId || !selectedIssue) return;
+
+    const content = commentDraft.trim();
+    if (!content) return;
+
+    setDetailBusy(true);
+    setDetailError('');
+
+    try {
+      await api.createComment(
+        workspaceId,
+        selectedProjectId,
+        selectedIssue.id,
+        content
+      );
+
+      setCommentDraft('');
+      await refreshIssueDetails();
+    } catch (err) {
+      setDetailError(err instanceof Error ? err.message : 'Could not add comment.');
+    } finally {
+      setDetailBusy(false);
+    }
+  }
+
+  function startEditingComment(comment: IssueComment) {
+    setEditingCommentId(comment.id);
+    setEditingCommentContent(comment.content);
+    setDetailError('');
+  }
+
+  async function handleUpdateComment(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+
+    if (!workspaceId || !selectedProjectId || !selectedIssue || !editingCommentId) return;
+
+    const content = editingCommentContent.trim();
+    if (!content) return;
+
+    setDetailBusy(true);
+    setDetailError('');
+
+    try {
+      await api.updateComment(
+        workspaceId,
+        selectedProjectId,
+        selectedIssue.id,
+        editingCommentId,
+        content
+      );
+
+      setEditingCommentId(null);
+      setEditingCommentContent('');
+      await refreshIssueDetails();
+    } catch (err) {
+      setDetailError(err instanceof Error ? err.message : 'Could not update comment.');
+    } finally {
+      setDetailBusy(false);
+    }
+  }
+
+  async function handleDeleteComment(commentId: number) {
+    if (!workspaceId || !selectedProjectId || !selectedIssue) return;
+
+    const confirmed = window.confirm('Are you sure you want to delete this comment?');
+    if (!confirmed) return;
+
+    setDetailBusy(true);
+    setDetailError('');
+
+    try {
+      await api.deleteComment(
+        workspaceId,
+        selectedProjectId,
+        selectedIssue.id,
+        commentId
+      );
+
+      await refreshIssueDetails();
+    } catch (err) {
+      setDetailError(err instanceof Error ? err.message : 'Could not delete comment.');
+    } finally {
+      setDetailBusy(false);
+    }
+  }
 
   async function handleAuth(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -106,6 +531,7 @@ function App() {
           password,
           workspaceName: workspaceName.trim()
         });
+
         saveRegistration(result);
         setWorkspace(getStoredWorkspace());
         setWorkspaceInput(String(result.workspaceId));
@@ -115,13 +541,17 @@ function App() {
       } else {
         const result = await api.login(email.trim(), password);
         saveLogin(result);
+
         setUser({
           userId: result.userId,
           fullName: result.fullName,
           email: result.email
         });
+
         setWorkspace(getStoredWorkspace());
-        setWorkspaceInput(getStoredWorkspace() ? String(getStoredWorkspace()!.workspaceId) : '');
+        setWorkspaceInput(
+          getStoredWorkspace() ? String(getStoredWorkspace()!.workspaceId) : ''
+        );
         setPassword('');
         setNotice('');
       }
@@ -133,6 +563,7 @@ function App() {
   }
 
   function handleLogout() {
+    closeIssueDetails();
     clearSession();
     setUser(null);
     setProjects([]);
@@ -143,28 +574,46 @@ function App() {
     setMode('login');
   }
 
-  function connectWorkspace(event: FormEvent<HTMLFormElement>) {
+  async function connectWorkspace(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError('');
+    setBusy(true);
+
     const id = Number(workspaceInput.trim());
 
     if (!Number.isSafeInteger(id) || id <= 0) {
       setError('Enter a valid positive workspace ID.');
+      setBusy(false);
       return;
     }
 
-    const saved = getStoredWorkspace();
-    const nextWorkspace = saved?.workspaceId === id
-      ? saved
-      : { workspaceId: id, workspaceName: `Workspace ${id}`, role: 'Member' };
+    try {
+      const details = await api.getWorkspace(id);
 
-    localStorage.setItem('heera_workspace', JSON.stringify(nextWorkspace));
-    setWorkspace(nextWorkspace);
+      const nextWorkspace = {
+        workspaceId: details.id,
+        workspaceName: details.name,
+        role: details.role
+      };
+
+      localStorage.setItem('heera_workspace', JSON.stringify(nextWorkspace));
+      setWorkspace(nextWorkspace);
+      setNotice('');
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Could not connect to this workspace.'
+      );
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function handleCreateProject(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!workspaceId) return;
+
     setError('');
     setBusy(true);
 
@@ -174,6 +623,7 @@ function App() {
         projectKey: projectKey.trim().toUpperCase(),
         description: projectDescription.trim()
       });
+
       setProjects((items) => [...items, created]);
       setSelectedProjectId(created.id);
       setShowProjectForm(false);
@@ -191,6 +641,7 @@ function App() {
   async function handleCreateIssue(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!workspaceId || !selectedProjectId) return;
+
     setError('');
     setBusy(true);
 
@@ -201,6 +652,7 @@ function App() {
         issueType,
         priority
       });
+
       setIssues((items) => [...items, created]);
       setShowIssueForm(false);
       setSummary('');
@@ -217,27 +669,107 @@ function App() {
 
   function updateProjectName(value: string) {
     setProjectName(value);
+
     if (!projectKey || projectKey === projectName.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5)) {
       setProjectKey(value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5));
     }
+  }
+
+  function formatDate(value: string | null) {
+    if (!value) return 'Not available';
+
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
+  }
+
+  function activityLabel(item: IssueActivity) {
+    switch (item.action) {
+      case 'ISSUE_CREATED':
+        return 'created this issue';
+
+      case 'ISSUE_FIELD_CHANGED':
+        switch (item.fieldName) {
+          case 'assigneeId':
+            return 'changed the assignee';
+          case 'summary':
+            return 'updated the summary';
+          case 'description':
+            return 'updated the description';
+          case 'issueType':
+            return 'changed the issue type';
+          case 'priority':
+            return 'changed the priority';
+          default:
+            return `updated ${item.fieldName || 'an issue field'}`;
+        }
+
+      case 'ISSUE_STATUS_CHANGED':
+        return 'changed the issue status';
+
+      case 'COMMENT_ADDED':
+        return 'added a comment';
+
+      case 'COMMENT_UPDATED':
+        return 'updated a comment';
+
+      case 'COMMENT_DELETED':
+        return 'deleted a comment';
+
+      default:
+        return item.action.toLowerCase().replace(/_/g, ' ');
+    }
+  }
+
+  function activityDisplayValue(item: IssueActivity, value: string | null) {
+    if (!value) return '';
+
+    if (item.fieldName === 'assigneeId') {
+      const member = members.find(
+        (item) => String(item.userId) === value
+      );
+
+      return member?.fullName || 'Workspace member';
+    }
+
+    if (item.fieldName === 'issueType') {
+      return value.charAt(0) + value.slice(1).toLowerCase();
+    }
+
+    if (item.fieldName === 'priority') {
+      return value.charAt(0) + value.slice(1).toLowerCase();
+    }
+
+    if (item.fieldName === 'status' || item.action === 'ISSUE_STATUS_CHANGED') {
+      return value
+        .toLowerCase()
+        .replace(/_/g, ' ')
+        .replace(/\b\w/g, (character) => character.toUpperCase());
+    }
+
+    return value;
   }
 
   if (!user) {
     return (
       <div className="auth-page">
         <div className="auth-brand">
-          <div className="brand-mark">H</div><span>heera</span><span className="brand-tag">WORK</span>
+          <div className="brand-mark">H</div>
+          <span>heera</span>
+          <span className="brand-tag">WORK</span>
         </div>
+
         <div className="auth-layout">
           <section className="auth-story">
             <div className="auth-badge"><Zap size={14} /> Work, made clearer</div>
             <h1>Great work starts<br />with <span>better teamwork.</span></h1>
             <p>Bring projects, people and priorities together in one calm, focused workspace.</p>
+
             <div className="auth-benefits">
               <div><CheckCircle2 size={18} /><span>Keep projects and tasks organized</span></div>
               <div><CheckCircle2 size={18} /><span>Make progress visible to your team</span></div>
               <div><ShieldCheck size={18} /><span>Workspace access with secure sign-in</span></div>
             </div>
+
             <div className="auth-art" aria-hidden="true">
               <div className="art-window">
                 <div className="art-window-top"><i /><i /><i /><span>Project overview</span></div>
@@ -268,10 +800,12 @@ function App() {
                   <label>Workspace name<input value={workspaceName} onChange={(e) => setWorkspaceName(e.target.value)} placeholder="e.g. Acme Projects" required maxLength={120} /></label>
                 </>
               )}
+
               <label>Email address<input type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@company.com" required maxLength={254} /></label>
               <label>Password<input type="password" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="At least 8 characters" required minLength={8} maxLength={72} /></label>
+
               <button className="primary-button auth-submit" disabled={busy} type="submit">
-                {busy ? 'Please wait…' : mode === 'login' ? 'Sign in' : 'Create workspace'}
+                {busy ? 'Please wait...' : mode === 'login' ? 'Sign in' : 'Create workspace'}
                 {!busy && <ArrowRight size={16} />}
               </button>
             </form>
@@ -282,36 +816,58 @@ function App() {
                 {mode === 'login' ? 'Create account' : 'Sign in'}
               </button>
             </div>
+
             <div className="auth-security"><ShieldCheck size={14} /> Your workspace is protected by secure authentication.</div>
           </section>
         </div>
+
         <footer className="auth-footer">Heera · A clearer way to move work forward <span>Built for teams</span></footer>
       </div>
     );
   }
 
   const selectedProject = projects.find((project) => project.id === selectedProjectId);
-  const openCount = issues.filter((issue) => issue.status !== 'DONE' && issue.status !== 'CLOSED').length;
+
+  const normalizedIssueSearch = issueSearch.trim().toLowerCase();
+
+  const filteredIssues = issues.filter((issue) => {
+    if (!normalizedIssueSearch) return true;
+
+    return [
+      issue.issueKey,
+      issue.summary,
+      issue.description ?? '',
+      issue.issueType,
+      issue.priority,
+      issue.status.replace(/_/g, ' ')
+    ].some((value) => value.toLowerCase().includes(normalizedIssueSearch));
+  });
+
+  const openCount = issues.filter((issue) => issue.status !== 'DONE').length;
 
   return (
     <div className="app-shell">
       <aside className="sidebar">
         <div className="brand"><div className="brand-mark">H</div><span>heera</span><span className="brand-tag">WORK</span></div>
+
         <div className="workspace-label">WORKSPACE</div>
         <div className="workspace-switch">
           <span className="workspace-avatar">H</span>
           <span><strong>{workspace?.workspaceName ?? 'Choose workspace'}</strong><small>{workspace?.role ?? 'Workspace access'}</small></span>
           <ChevronDown size={14} className="chevron" />
         </div>
+
         <div className="nav-label">WORKSPACE</div>
         <nav>
-          <button className="nav-item active"><LayoutDashboard size={18}/><span>Overview</span></button>
-          <button className="nav-item" onClick={() => document.getElementById('issues-section')?.scrollIntoView({ behavior: 'smooth' })}><ListTodo size={18}/><span>Issues</span></button>
-          <button className="nav-item" onClick={() => document.getElementById('projects-section')?.scrollIntoView({ behavior: 'smooth' })}><FolderKanban size={18}/><span>Projects</span></button>
-          <button className="nav-item" onClick={() => setNotice('Team management is planned for a future milestone.')}><Users size={18}/><span>Teams</span></button>
+          <button className={`nav-item ${activeView === 'overview' ? 'active' : ''}`} onClick={() => setActiveView('overview')}><LayoutDashboard size={18}/><span>Overview</span></button>
+          <button className={`nav-item ${activeView === 'issues' ? 'active' : ''}`} onClick={() => setActiveView('issues')}><ListTodo size={18}/><span>Issues</span></button>
+          <button className={`nav-item ${activeView === 'projects' ? 'active' : ''}`} onClick={() => setActiveView('projects')}><FolderKanban size={18}/><span>Projects</span></button>
+          <button className={`nav-item ${activeView === 'teams' ? 'active' : ''}`} onClick={() => setActiveView('teams')}><Users size={18}/><span>Teams</span></button>
         </nav>
+
         <div className="nav-label space-top">MANAGE</div>
-        <button className="nav-item" onClick={() => setNotice('Workspace settings will be added in a future milestone.')}><Settings size={18}/><span>Settings</span></button>
+        <button className={`nav-item ${activeView === 'settings' ? 'active' : ''}`} onClick={() => setActiveView('settings')}><Settings size={18}/><span>Settings</span></button>
+
         <div className="sidebar-bottom">
           <div className="avatar">{user.fullName.charAt(0).toUpperCase()}</div>
           <div className="sidebar-user"><strong>{user.fullName}</strong><small>{user.email}</small></div>
@@ -349,7 +905,114 @@ function App() {
           {workspace && (
             <>
               <div className="api-banner online"><CheckCircle2 size={18}/><div><strong>Signed in successfully</strong><small>Connected as {user.email}. Workspace ID: {workspace.workspaceId}</small></div><span className="api-status">AUTHENTICATED</span></div>
-              <div className="section-heading"><div><h2>Workspace overview</h2><p className="muted">Your current project snapshot.</p></div><button className="text-button" onClick={() => { setLoadingData(true); api.listProjects(workspace.workspaceId).then(setProjects).catch((e: Error) => setError(e.message)).finally(() => setLoadingData(false)); }}><RefreshCw size={13}/> Refresh</button></div>
+
+              {activeView === 'teams' ? (
+                <section className="panel data-panel">
+                  <div className="panel-heading">
+                    <div>
+                      <h2><Users size={19}/> Workspace team</h2>
+                      <p className="muted">View workspace members and manage team access.</p>
+                    </div>
+                    <span className="project-key">{teamMembers.length} members</span>
+                  </div>
+
+                  {teamError && <div className="form-alert error" role="alert">{teamError}</div>}
+
+                  {teamLoading ? (
+                    <div className="empty-state"><RefreshCw size={20} className="spin"/><p>Loading team...</p></div>
+                  ) : (
+                    <>
+                      {teamInvitations.length > 0 && (
+                        <div className="team-invitations">
+                          <h3>Pending invitations for you</h3>
+                          {teamInvitations.map((invitation) => (
+                            <div className="team-member-row" key={invitation.id}>
+                              <div className="team-member-info">
+                                <strong>{invitation.workspaceName}</strong>
+                                <small>Invited as {invitation.role}</small>
+                              </div>
+                              <div className="team-member-actions">
+                                <button className="primary-button" disabled={teamBusy} onClick={() => handleAcceptInvitation(invitation)}>Accept</button>
+                                <button className="secondary-button" disabled={teamBusy} onClick={() => handleDeclineInvitation(invitation.id)}>Decline</button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      {workspace.role.toUpperCase() === 'OWNER' && (
+                        <div className="team-management-forms">
+                          <form className="team-invite-form" onSubmit={handleSendInvitation}>
+                            <h3>Invite a team member</h3>
+                            <p className="muted">Send an invitation to an existing Heera user.</p>
+                            <div className="team-form-controls">
+                              <input type="email" value={inviteEmail} onChange={(event) => setInviteEmail(event.target.value)} placeholder="Enter email address" required/>
+                              <select value={inviteRole} onChange={(event) => setInviteRole(event.target.value as WorkspaceRole)}>
+                                <option value="MEMBER">Member</option>
+                                <option value="ADMIN">Admin</option>
+                              </select>
+                              <button className="primary-button" type="submit" disabled={teamBusy}>{teamBusy ? 'Please wait...' : 'Send invitation'}</button>
+                            </div>
+                          </form>
+
+                          <form className="team-invite-form" onSubmit={handleAddTeamMember}>
+                            <h3>Add an existing member directly</h3>
+                            <p className="muted">Add an existing Heera user to this workspace without an invitation.</p>
+                            <div className="team-form-controls">
+                              <input type="email" value={inviteEmail} onChange={(event) => setInviteEmail(event.target.value)} placeholder="Enter existing user's email" required/>
+                              <button className="secondary-button" type="submit" disabled={teamBusy}>{teamBusy ? 'Please wait...' : 'Add member'}</button>
+                            </div>
+                          </form>
+                        </div>
+                      )}
+
+                      <div className="team-members-list">
+                        <h3>Workspace members</h3>
+                        {teamMembers.length === 0 ? (
+                          <div className="empty-state"><Users size={25}/><strong>No members found</strong></div>
+                        ) : (
+                          teamMembers.map((member) => {
+                            const isCurrentUser = member.email.toLowerCase() === user.email.toLowerCase();
+                            const isOwner = member.role === 'OWNER';
+
+                            return (
+                              <div className="team-member-row" key={member.userId}>
+                                <div className="avatar">{member.fullName.charAt(0).toUpperCase()}</div>
+                                <div className="team-member-info">
+                                  <strong>{member.fullName}{isCurrentUser ? ' (You)' : ''}</strong>
+                                  <small>{member.email}</small>
+                                </div>
+                                <span className={`team-role role-${member.role.toLowerCase()}`}>{member.role}</span>
+
+                                {workspace.role.toUpperCase() === 'OWNER' && !isOwner && !isCurrentUser && (
+                                  <div className="team-member-actions">
+                                    <select
+                                      aria-label={`Change role for ${member.fullName}`}
+                                      value={member.role}
+                                      disabled={teamBusy}
+                                      onChange={(event) => handleTeamRoleChange(member.userId, event.target.value as WorkspaceRole)}
+                                    >
+                                      <option value="MEMBER">Member</option>
+                                      <option value="ADMIN">Admin</option>
+                                    </select>
+                                    <button className="secondary-button" disabled={teamBusy} onClick={() => handleRemoveTeamMember(member)}>Remove</button>
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })
+                        )}
+                      </div>
+                    </>
+                  )}
+                </section>
+              ) : (
+                <>
+              <div className="section-heading">
+                <div><h2>Workspace overview</h2><p className="muted">Your current project snapshot.</p></div>
+                <button className="text-button" onClick={() => { setLoadingData(true); api.listProjects(workspace.workspaceId).then(setProjects).catch((e: Error) => setError(e.message)).finally(() => setLoadingData(false)); }}><RefreshCw size={13}/> Refresh</button>
+              </div>
+
               <div className="stat-grid">
                 <div className="stat-card"><div className="stat-top"><span>Projects</span><FolderKanban size={18}/></div><div className="stat-number">{projects.length}</div><div className="stat-foot">Projects in this workspace</div></div>
                 <div className="stat-card"><div className="stat-top"><span>Open issues</span><ListTodo size={18}/></div><div className="stat-number">{openCount}</div><div className="stat-foot">Work items to move forward</div></div>
@@ -359,30 +1022,184 @@ function App() {
 
               <section className="panel data-panel" id="projects-section">
                 <div className="panel-heading"><div><h2>Projects</h2><p className="muted">Choose a project to view its issues.</p></div><button className="text-button" onClick={() => setShowProjectForm(true)}><Plus size={14}/> New project</button></div>
-                {loadingData ? <div className="empty-state"><RefreshCw size={20} className="spin"/><p>Loading projects…</p></div> : projects.length === 0 ? (
+
+                {loadingData ? (
+                  <div className="empty-state"><RefreshCw size={20} className="spin"/><p>Loading projects...</p></div>
+                ) : projects.length === 0 ? (
                   <div className="empty-state"><FolderKanban size={27}/><strong>Your first project starts here</strong><p>Create a project to organize tasks, bugs and team work.</p><button className="primary-button" onClick={() => setShowProjectForm(true)}><Plus size={15}/> Create your first project</button></div>
                 ) : (
-                  <div className="project-list">{projects.map((project) => (
-                    <button key={project.id} className={`project-item ${selectedProjectId === project.id ? 'selected' : ''}`} onClick={() => setSelectedProjectId(project.id)}>
-                      <div className="project-icon"><FolderKanban size={18}/></div><div className="project-copy"><strong>{project.name}</strong><small>{project.description || 'No description added'}</small></div><span className="project-key">{project.projectKey}</span><ArrowRight size={15}/>
-                    </button>
-                  ))}</div>
+                  <div className="project-list">
+                    {projects.map((project) => (
+                      <button key={project.id} className={`project-item ${selectedProjectId === project.id ? 'selected' : ''}`} onClick={() => setSelectedProjectId(project.id)}>
+                        <div className="project-icon"><FolderKanban size={18}/></div>
+                        <div className="project-copy"><strong>{project.name}</strong><small>{project.description || 'No description added'}</small></div>
+                        <span className="project-key">{project.projectKey}</span>
+                        <ArrowRight size={15}/>
+                      </button>
+                    ))}
+                  </div>
                 )}
               </section>
 
               <section className="panel data-panel" id="issues-section">
-                <div className="panel-heading"><div><h2>Issues {selectedProject ? <span className="inline-key">{selectedProject.projectKey}</span> : null}</h2><p className="muted">{selectedProject ? `Work items in ${selectedProject.name}.` : 'Select a project to see its issues.'}</p></div><button className="primary-button" disabled={!selectedProjectId} onClick={() => { setShowIssueForm(true); setError(''); }}><Plus size={15}/> Create issue</button></div>
+                <div className="panel-heading">
+                  <div>
+                    <h2>
+                      Issues {selectedProject ? (
+                        <span className="inline-key">{selectedProject.projectKey}</span>
+                      ) : null}
+                    </h2>
+                    <p className="muted">
+                      {selectedProject
+                        ? `Work items in ${selectedProject.name}.`
+                        : 'Select a project to see its issues.'}
+                    </p>
+                  </div>
+
+                  <button
+                    className="primary-button"
+                    disabled={!selectedProjectId}
+                    onClick={() => {
+                      setShowIssueForm(true);
+                      setError('');
+                    }}
+                  >
+                    <Plus size={15}/> Create issue
+                  </button>
+                </div>
+
+                {selectedProjectId && issues.length > 0 && (
+                  <div className="issue-search-bar">
+                    <Search size={17}/>
+                    <input
+                      id="issue-search"
+                      type="search"
+                      value={issueSearch}
+                      onChange={(event) => setIssueSearch(event.target.value)}
+                      placeholder="Search by issue key, summary, description, type, priority or status..."
+                      aria-label="Search issues"
+                    />
+
+                    {issueSearch && (
+                      <button
+                        type="button"
+                        className="text-button"
+                        onClick={() => setIssueSearch('')}
+                      >
+                        Clear
+                      </button>
+                    )}
+
+                    <span className="issue-search-count">
+                      {filteredIssues.length} of {issues.length}
+                    </span>
+                  </div>
+                )}
+
                 {selectedProjectId && issues.length > 0 ? (
-                  <div className="issue-table-wrap"><table className="issue-table"><thead><tr><th>Issue</th><th>Summary</th><th>Type</th><th>Priority</th><th>Status</th></tr></thead><tbody>{issues.map((issue) => (
-                    <tr key={issue.id}><td><span className="issue-key">{issue.issueKey}</span></td><td><strong>{issue.summary}</strong></td><td><span className="type-cell">{issue.issueType === 'BUG' ? <Bug size={14}/> : <ListTodo size={14}/>} {issue.issueType}</span></td><td><span className={`priority priority-${issue.priority.toLowerCase()}`}>{issue.priority}</span></td><td><span className={`status status-${issue.status.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}>{issue.status.replace(/_/g, ' ')}</span></td></tr>
-                  ))}</tbody></table></div>
+                  filteredIssues.length > 0 ? (
+                    <div className="issue-table-wrap">
+                      <table className="issue-table">
+                        <thead>
+                          <tr>
+                            <th>Issue</th>
+                            <th>Summary</th>
+                            <th>Type</th>
+                            <th>Priority</th>
+                            <th>Status</th>
+                          </tr>
+                        </thead>
+
+                        <tbody>
+                          {filteredIssues.map((issue) => (
+                            <tr
+                              key={issue.id}
+                              className="issue-row"
+                              onClick={() => loadIssueDetails(issue)}
+                              tabIndex={0}
+                              role="button"
+                              aria-label={`Open ${issue.issueKey}: ${issue.summary}`}
+                              onKeyDown={(event) => {
+                                if (event.key === 'Enter' || event.key === ' ') {
+                                  event.preventDefault();
+                                  loadIssueDetails(issue);
+                                }
+                              }}
+                            >
+                              <td>
+                                <span className="issue-key">{issue.issueKey}</span>
+                              </td>
+
+                              <td>
+                                <strong>{issue.summary}</strong>
+                              </td>
+
+                              <td>
+                                <span className="type-cell">
+                                  {issue.issueType === 'BUG'
+                                    ? <Bug size={14}/>
+                                    : <ListTodo size={14}/>}
+                                  {issue.issueType}
+                                </span>
+                              </td>
+
+                              <td>
+                                <span className={`priority priority-${issue.priority.toLowerCase()}`}>
+                                  {issue.priority}
+                                </span>
+                              </td>
+
+                              <td>
+                                <span className={`status status-${issue.status.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}>
+                                  {issue.status.replace(/_/g, ' ')}
+                                </span>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  ) : (
+                    <div className="empty-state">
+                      <Search size={27}/>
+                      <strong>No matching issues found</strong>
+                      <p>Try another issue key, summary, type, priority or status.</p>
+                      <button
+                        className="secondary-button"
+                        onClick={() => setIssueSearch('')}
+                      >
+                        Clear search
+                      </button>
+                    </div>
+                  )
                 ) : (
-                  <div className="empty-state"><ListTodo size={27}/><strong>{selectedProjectId ? 'No issues yet' : 'Select a project first'}</strong><p>{selectedProjectId ? 'Add a task, bug or story to get the work moving.' : 'Choose a project above to view and create issues.'}</p>{selectedProjectId && <button className="primary-button" onClick={() => setShowIssueForm(true)}><Plus size={15}/> Create first issue</button>}</div>
+                  <div className="empty-state">
+                    <ListTodo size={27}/>
+                    <strong>{selectedProjectId ? 'No issues yet' : 'Select a project first'}</strong>
+                    <p>
+                      {selectedProjectId
+                        ? 'Add a task, bug or story to get the work moving.'
+                        : 'Choose a project above to view and create issues.'}
+                    </p>
+
+                    {selectedProjectId && (
+                      <button
+                        className="primary-button"
+                        onClick={() => setShowIssueForm(true)}
+                      >
+                        <Plus size={15}/> Create first issue
+                      </button>
+                    )}
+                  </div>
                 )}
               </section>
+                </>
+              )}
+
             </>
           )}
-          <footer className="page-footer">Heera · Work management, built step by step <span>Foundation milestone</span></footer>
+
+          <footer className="page-footer">Heera · Work management, built step by step <span>Issue management milestone</span></footer>
         </section>
       </main>
 
@@ -390,11 +1207,12 @@ function App() {
         <div className="modal-backdrop" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) setShowProjectForm(false); }}>
           <section className="modal-card" role="dialog" aria-modal="true" aria-labelledby="project-modal-title">
             <div className="modal-heading"><div><div className="eyebrow">PROJECT SETUP</div><h2 id="project-modal-title">Create a project</h2><p className="muted">Give your team a place to organize work.</p></div><button className="icon-button" onClick={() => setShowProjectForm(false)} aria-label="Close"><X size={18}/></button></div>
+
             <form className="modal-form" onSubmit={handleCreateProject}>
               <label>Project name<input value={projectName} onChange={(e) => updateProjectName(e.target.value)} placeholder="e.g. Website redesign" required maxLength={120}/></label>
               <label>Project key<input value={projectKey} onChange={(e) => setProjectKey(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))} placeholder="e.g. WEB" required maxLength={10}/><small>Issue keys will look like {projectKey || 'WEB'}-1, {projectKey || 'WEB'}-2, and so on.</small></label>
               <label>Description <span className="optional-label">Optional</span><textarea value={projectDescription} onChange={(e) => setProjectDescription(e.target.value)} placeholder="What is this project about?" rows={3}/></label>
-              <div className="modal-actions"><button type="button" className="secondary-button" onClick={() => setShowProjectForm(false)}>Cancel</button><button className="primary-button" type="submit" disabled={busy || !workspaceId}>{busy ? 'Creating…' : 'Create project'} <ArrowRight size={15}/></button></div>
+              <div className="modal-actions"><button type="button" className="secondary-button" onClick={() => setShowProjectForm(false)}>Cancel</button><button className="primary-button" type="submit" disabled={busy || !workspaceId}>{busy ? 'Creating...' : 'Create project'} <ArrowRight size={15}/></button></div>
             </form>
           </section>
         </div>
@@ -404,12 +1222,200 @@ function App() {
         <div className="modal-backdrop" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) setShowIssueForm(false); }}>
           <section className="modal-card" role="dialog" aria-modal="true" aria-labelledby="issue-modal-title">
             <div className="modal-heading"><div><div className="eyebrow">NEW WORK ITEM</div><h2 id="issue-modal-title">Create an issue</h2><p className="muted">Add a clear task for your project.</p></div><button className="icon-button" onClick={() => setShowIssueForm(false)} aria-label="Close"><X size={18}/></button></div>
+
             <form className="modal-form" onSubmit={handleCreateIssue}>
               <label>Summary<input value={summary} onChange={(e) => setSummary(e.target.value)} placeholder="What needs to be done?" required maxLength={255}/></label>
-              <label>Description <span className="optional-label">Optional</span><textarea value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Add details, context or acceptance criteria…" rows={4} maxLength={10000}/></label>
-              <div className="form-two-col"><label>Issue type<select value={issueType} onChange={(e) => setIssueType(e.target.value as Issue['issueType'])}><option value="TASK">Task</option><option value="BUG">Bug</option><option value="STORY">Story</option><option value="EPIC">Epic</option></select></label><label>Priority<select value={priority} onChange={(e) => setPriority(e.target.value as Issue['priority'])}><option value="LOW">Low</option><option value="MEDIUM">Medium</option><option value="HIGH">High</option><option value="CRITICAL">Critical</option></select></label></div>
-              <div className="modal-actions"><button type="button" className="secondary-button" onClick={() => setShowIssueForm(false)}>Cancel</button><button className="primary-button" type="submit" disabled={busy || !selectedProjectId}>{busy ? 'Creating…' : 'Create issue'} <ArrowRight size={15}/></button></div>
+              <label>Description <span className="optional-label">Optional</span><textarea value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Add details, context or acceptance criteria..." rows={4} maxLength={10000}/></label>
+              <div className="form-two-col">
+                <label>Issue type<select value={issueType} onChange={(e) => setIssueType(e.target.value as Issue['issueType'])}><option value="TASK">Task</option><option value="BUG">Bug</option><option value="STORY">Story</option><option value="EPIC">Epic</option></select></label>
+                <label>Priority<select value={priority} onChange={(e) => setPriority(e.target.value as Issue['priority'])}><option value="LOW">Low</option><option value="MEDIUM">Medium</option><option value="HIGH">High</option><option value="CRITICAL">Critical</option></select></label>
+              </div>
+              <div className="modal-actions"><button type="button" className="secondary-button" onClick={() => setShowIssueForm(false)}>Cancel</button><button className="primary-button" type="submit" disabled={busy || !selectedProjectId}>{busy ? 'Creating...' : 'Create issue'} <ArrowRight size={15}/></button></div>
             </form>
+          </section>
+        </div>
+      )}
+
+      {selectedIssue && (
+        <div className="modal-backdrop issue-detail-backdrop" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) closeIssueDetails(); }}>
+          <section className="modal-card issue-detail-card" role="dialog" aria-modal="true" aria-labelledby="issue-detail-title">
+            <div className="modal-heading">
+              <div>
+                <div className="eyebrow">ISSUE DETAILS · {selectedIssue.issueKey}</div>
+                <h2 id="issue-detail-title">{selectedIssue.summary}</h2>
+                <p className="muted">Created {formatDate(selectedIssue.createdAt)}</p>
+              </div>
+              <button className="icon-button" onClick={closeIssueDetails} aria-label="Close issue details"><X size={18}/></button>
+            </div>
+
+            <div className="issue-detail-meta">
+              <div>
+                <span>Type</span>
+                <strong>{selectedIssue.issueType}</strong>
+              </div>
+
+              <div>
+                <span>Priority</span>
+                <strong className={`priority priority-${selectedIssue.priority.toLowerCase()}`}>
+                  {selectedIssue.priority}
+                </strong>
+              </div>
+
+              <div>
+                <span>Status</span>
+                <select
+                  className="detail-control"
+                  value={selectedIssue.status}
+                  onChange={(e) => handleIssueStatusChange(e.target.value as IssueStatus)}
+                  disabled={detailBusy || detailLoading}
+                  aria-label="Change issue status"
+                >
+                  <option value="OPEN">Open</option>
+                  <option value="IN_PROGRESS">In Progress</option>
+                  <option value="IN_REVIEW">In Review</option>
+                  <option value="DONE">Done</option>
+                </select>
+              </div>
+
+              <div>
+                <span>Assignee</span>
+                <select
+                  className="detail-control"
+                  value={selectedIssue.assigneeId ?? ''}
+                  onChange={(e) =>
+                    handleAssigneeChange(e.target.value === '' ? null : Number(e.target.value))
+                  }
+                  disabled={detailBusy || detailLoading}
+                  aria-label="Assign issue to workspace member"
+                >
+                  <option value="">Unassigned</option>
+                  {members.map((member) => (
+                    <option key={member.userId} value={member.userId}>
+                      {member.fullName}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="issue-detail-description">
+              <h3>Description</h3>
+              <p>{selectedIssue.description?.trim() || 'No description has been added to this issue.'}</p>
+            </div>
+
+            {detailError && <div className="form-alert error" role="alert">{detailError}</div>}
+
+            {detailLoading ? (
+              <div className="empty-state"><RefreshCw size={20} className="spin"/><p>Loading issue details...</p></div>
+            ) : (
+              <div className="issue-detail-columns">
+                <section className="detail-section">
+                  <div className="detail-section-heading"><h3><MessageSquare size={16}/> Comments ({comments.length})</h3></div>
+
+                  <form className="comment-form" onSubmit={handleCreateComment}>
+                    <label htmlFor="new-issue-comment">Add a comment</label>
+                    <textarea id="new-issue-comment" value={commentDraft} onChange={(e) => setCommentDraft(e.target.value)} placeholder="Write a comment..." rows={3} maxLength={5000} required/>
+                    <div className="comment-form-footer"><small>{commentDraft.length}/5000</small><button className="primary-button" type="submit" disabled={detailBusy || !commentDraft.trim()}>{detailBusy ? 'Posting...' : 'Add comment'} <ArrowRight size={14}/></button></div>
+                  </form>
+
+                  {comments.length === 0 ? (
+                    <div className="detail-empty">No comments yet. Start the conversation.</div>
+                  ) : (
+                    <div className="comment-list">
+                      {comments.map((comment) => (
+                        <article className="comment-item" key={comment.id}>
+                          <div className="comment-avatar">{comment.authorName.charAt(0).toUpperCase()}</div>
+                          <div className="comment-body">
+                            <div className="comment-heading"><strong>{comment.authorName}</strong><time>{formatDate(comment.createdAt)}</time></div>
+
+                            {editingCommentId === comment.id ? (
+                              <form className="comment-edit-form" onSubmit={handleUpdateComment}>
+                                <textarea value={editingCommentContent} onChange={(e) => setEditingCommentContent(e.target.value)} rows={3} maxLength={5000} required/>
+                                <div className="comment-actions"><button type="button" className="secondary-button" onClick={() => { setEditingCommentId(null); setEditingCommentContent(''); }}>Cancel</button><button type="submit" className="primary-button" disabled={detailBusy || !editingCommentContent.trim()}>Save changes</button></div>
+                              </form>
+                            ) : (
+                              <>
+                                <p className="comment-content">{comment.content}</p>
+                                {comment.updatedAt !== comment.createdAt && <small className="comment-edited">Edited {formatDate(comment.updatedAt)}</small>}
+                                {comment.userId === user.userId && (
+                                  <div className="comment-actions">
+                                    <button type="button" className="text-button" disabled={detailBusy} onClick={() => startEditingComment(comment)}><Pencil size={12}/> Edit</button>
+                                    <button type="button" className="text-button danger-text" disabled={detailBusy} onClick={() => handleDeleteComment(comment.id)}><Trash2 size={12}/> Delete</button>
+                                  </div>
+                                )}
+                              </>
+                            )}
+                          </div>
+                        </article>
+                      ))}
+                    </div>
+                  )}
+                </section>
+
+                <section className="detail-section activity-section">
+                  <div className="detail-section-heading"><h3><Activity size={16}/> Activity history ({activity.length})</h3></div>
+
+                  {activity.length === 0 ? (
+                    <div className="detail-empty">No activity has been recorded yet.</div>
+                  ) : (
+                    <div className="activity-list">
+                      {activity.map((item) => (
+                        <article className="activity-item" key={item.id}>
+                          <div className="activity-marker">
+                            <Clock size={13} />
+                          </div>
+
+                          <div className="activity-body">
+                            <p>
+                              <strong>{item.actorName}</strong> {activityLabel(item)}
+                            </p>
+
+                            <time>{formatDate(item.createdAt)}</time>
+
+                            {(
+                              item.action === 'ISSUE_FIELD_CHANGED' ||
+                              item.action === 'ISSUE_STATUS_CHANGED'
+                            ) && (
+                              <div className="activity-change">
+                                <span>
+                                  {activityDisplayValue(item, item.oldValue) ||
+                                    (item.fieldName === 'assigneeId' ? 'Unassigned' : '—')}
+                                </span>
+
+                                <ArrowRight size={12} />
+
+                                <strong>
+                                  {activityDisplayValue(item, item.newValue) ||
+                                    (item.fieldName === 'assigneeId' ? 'Unassigned' : '—')}
+                                </strong>
+                              </div>
+                            )}
+
+                            {item.action === 'COMMENT_UPDATED' && item.newValue && (
+                              <div className="activity-change">
+                                <strong>{item.newValue}</strong>
+                              </div>
+                            )}
+
+                            {(item.action === 'COMMENT_ADDED' ||
+                              item.action === 'COMMENT_DELETED') && (
+                              <small className="activity-reference">
+                                {item.newValue || item.oldValue || 'Comment activity'}
+                              </small>
+                            )}
+                          </div>
+                        </article>
+                      ))}
+                    </div>
+                  )}
+                </section>
+              </div>
+            )}
+
+            <div className="issue-detail-footer">
+              <span className="muted">Last updated: {formatDate(selectedIssue.updatedAt)}</span>
+              <button type="button" className="secondary-button" onClick={closeIssueDetails}>Close</button>
+            </div>
           </section>
         </div>
       )}

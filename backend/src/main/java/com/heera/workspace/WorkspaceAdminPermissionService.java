@@ -1,4 +1,3 @@
-
 package com.heera.workspace;
 
 import org.springframework.http.HttpStatus;
@@ -94,7 +93,8 @@ public class WorkspaceAdminPermissionService {
                 request.canManagePermissions(),
                 request.canCreateProjects(),
                 request.canDeleteProjects(),
-                request.canManageProjectSettings()
+                request.canManageProjectSettings(),
+                request.canDeleteIssues()
         );
 
         WorkspaceAdminPermission savedPermission =

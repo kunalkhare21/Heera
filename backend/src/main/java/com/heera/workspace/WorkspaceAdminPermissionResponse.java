@@ -1,4 +1,3 @@
-
 package com.heera.workspace;
 
 public record WorkspaceAdminPermissionResponse(
@@ -11,7 +10,8 @@ public record WorkspaceAdminPermissionResponse(
         boolean canManagePermissions,
         boolean canCreateProjects,
         boolean canDeleteProjects,
-        boolean canManageProjectSettings
+        boolean canManageProjectSettings,
+        boolean canDeleteIssues
 ) {
     public static WorkspaceAdminPermissionResponse from(
             WorkspaceAdminPermission permission) {
@@ -26,7 +26,8 @@ public record WorkspaceAdminPermissionResponse(
                 permission.canManagePermissions(),
                 permission.canCreateProjects(),
                 permission.canDeleteProjects(),
-                permission.canManageProjectSettings()
+                permission.canManageProjectSettings(),
+                permission.canDeleteIssues()
         );
     }
 }

@@ -48,6 +48,9 @@ public class WorkspaceAdminPermission {
     @Column(name = "can_manage_project_settings", nullable = false)
     private boolean canManageProjectSettings;
 
+    @Column(name = "can_delete_issues", nullable = false)
+    private boolean canDeleteIssues;
+
     @Column(name = "created_at", nullable = false, insertable = false, updatable = false)
     private Instant createdAt;
 
@@ -105,6 +108,10 @@ public class WorkspaceAdminPermission {
         return canManageProjectSettings;
     }
 
+    public boolean canDeleteIssues() {
+        return canDeleteIssues;
+    }
+
     public Instant getCreatedAt() {
         return createdAt;
     }
@@ -122,7 +129,8 @@ public class WorkspaceAdminPermission {
             boolean canManagePermissions,
             boolean canCreateProjects,
             boolean canDeleteProjects,
-            boolean canManageProjectSettings
+            boolean canManageProjectSettings,
+            boolean canDeleteIssues
     ) {
         this.canRenameWorkspace = canRenameWorkspace;
         this.canAddMembers = canAddMembers;
@@ -133,5 +141,6 @@ public class WorkspaceAdminPermission {
         this.canCreateProjects = canCreateProjects;
         this.canDeleteProjects = canDeleteProjects;
         this.canManageProjectSettings = canManageProjectSettings;
+        this.canDeleteIssues = canDeleteIssues;
     }
 }

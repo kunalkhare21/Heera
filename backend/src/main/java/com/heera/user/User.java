@@ -22,7 +22,12 @@ public class User {
     @Column(name = "password_hash", nullable = false)
     private String passwordHash;
 
-    @Column(name = "created_at", nullable = false, insertable = false, updatable = false)
+    @Enumerated(EnumType.STRING)
+    @Column(name = "account_status", nullable = false, length = 20)
+    private AccountStatus accountStatus = AccountStatus.ACTIVE;
+
+    @Column(name = "created_at", nullable = false,
+            insertable = false, updatable = false)
     private Instant createdAt;
 
     protected User() {
@@ -32,6 +37,7 @@ public class User {
         this.fullName = fullName;
         this.email = email;
         this.passwordHash = passwordHash;
+        this.accountStatus = AccountStatus.ACTIVE;
     }
 
     public Long getId() {
@@ -48,6 +54,10 @@ public class User {
 
     public String getPasswordHash() {
         return passwordHash;
+    }
+
+    public AccountStatus getAccountStatus() {
+        return accountStatus;
     }
 
     public Instant getCreatedAt() {

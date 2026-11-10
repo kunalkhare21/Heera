@@ -1,4 +1,3 @@
-
 package com.heera.workspace;
 
 import jakarta.validation.constraints.NotNull;
@@ -12,6 +11,7 @@ public record UpdateWorkspaceAdminPermissionRequest(
         @NotNull Boolean canManagePermissions,
         @NotNull Boolean canCreateProjects,
         @NotNull Boolean canDeleteProjects,
-        @NotNull Boolean canManageProjectSettings
+        @NotNull Boolean canManageProjectSettings,
+        @NotNull Boolean canDeleteIssues
 ) {
 }

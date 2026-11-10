@@ -1,6 +1,6 @@
-
 package com.heera.auth.service;
 
+import com.heera.user.AccountStatus;
 import com.heera.user.User;
 import com.heera.user.UserRepository;
 
@@ -55,28 +55,43 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             Claims claims = jwtService.extractClaims(token);
             Long userId = Long.valueOf(claims.getSubject());
 
-            if (SecurityContextHolder.getContext().getAuthentication() == null) {
-                User user = userRepository.findById(userId).orElse(null);
+            User user = userRepository.findById(userId).orElse(null);
 
-                if (user != null) {
-                    UsernamePasswordAuthenticationToken authentication =
-                            new UsernamePasswordAuthenticationToken(
-                                    user,
-                                    null,
-                                    List.of(new SimpleGrantedAuthority("ROLE_USER"))
-                            );
+            if (user != null
+                    && user.getAccountStatus() != AccountStatus.ACTIVE) {
 
-                    authentication.setDetails(
-                            new WebAuthenticationDetailsSource()
-                                    .buildDetails(request)
-                    );
+                SecurityContextHolder.clearContext();
 
-                    SecurityContextHolder.getContext()
-                            .setAuthentication(authentication);
-                }
+                response.sendError(
+                        HttpServletResponse.SC_UNAUTHORIZED,
+                        "Your account is inactive."
+                );
+                return;
             }
+
+            if (user != null
+                    && SecurityContextHolder.getContext()
+                            .getAuthentication() == null) {
+
+                UsernamePasswordAuthenticationToken authentication =
+                        new UsernamePasswordAuthenticationToken(
+                                user,
+                                null,
+                                List.of(new SimpleGrantedAuthority("ROLE_USER"))
+                        );
+
+                authentication.setDetails(
+                        new WebAuthenticationDetailsSource()
+                                .buildDetails(request)
+                );
+
+                SecurityContextHolder.getContext()
+                        .setAuthentication(authentication);
+            }
+
         } catch (io.jsonwebtoken.JwtException
                  | IllegalArgumentException exception) {
+
             SecurityContextHolder.clearContext();
         }
 

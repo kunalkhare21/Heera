@@ -87,4 +87,20 @@ public class IssueController {
                 request
         );
     }
+
+        @DeleteMapping("/{issueId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteIssue(
+            @PathVariable Long workspaceId,
+            @PathVariable Long projectId,
+            @PathVariable Long issueId,
+            @AuthenticationPrincipal User user) {
+
+        issueService.deleteIssue(
+                workspaceId,
+                projectId,
+                issueId,
+                user.getId()
+        );
+    }
 }

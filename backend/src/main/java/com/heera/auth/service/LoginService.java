@@ -1,7 +1,7 @@
-
 package com.heera.auth.service;
 
 import com.heera.auth.dto.LoginRequest;
+import com.heera.user.AccountStatus;
 import com.heera.user.User;
 import com.heera.user.UserRepository;
 
@@ -34,6 +34,10 @@ public class LoginService {
 
         if (!passwordEncoder.matches(
                 request.password(), user.getPasswordHash())) {
+            throw new InvalidCredentialsException();
+        }
+
+        if (user.getAccountStatus() != AccountStatus.ACTIVE) {
             throw new InvalidCredentialsException();
         }
 

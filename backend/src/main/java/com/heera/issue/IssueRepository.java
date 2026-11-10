@@ -1,3 +1,4 @@
+
 package com.heera.issue;
 
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -16,6 +17,13 @@ public interface IssueRepository extends JpaRepository<Issue, Long> {
 
     @Query("SELECT COALESCE(MAX(i.issueNumber), 0) FROM Issue i WHERE i.projectId = :projectId")
     Long findMaxIssueNumberByProjectId(@Param("projectId") Long projectId);
+
+    @Modifying
+    @Query(
+        value = "UPDATE issues SET updated_at = CURRENT_TIMESTAMP(6) WHERE id = :issueId",
+        nativeQuery = true
+    )
+    int touchUpdatedAt(@Param("issueId") Long issueId);
 
     @Modifying
     @Query("DELETE FROM Issue i WHERE i.projectId = :projectId")

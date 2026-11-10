@@ -1,3 +1,4 @@
+
 package com.heera.common.config;
 
 import org.junit.jupiter.api.Test;
@@ -54,6 +55,24 @@ class SecurityConfigTest {
                             "Authorization",
                             "Bearer invalid.token.value"
                         ))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void actuatorHealthEndpointIsPublic() throws Exception {
+        mockMvc.perform(get("/actuator/health"))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void actuatorInfoEndpointIsPublic() throws Exception {
+        mockMvc.perform(get("/actuator/info"))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void unknownEndpointIsDeniedByDefault() throws Exception {
+        mockMvc.perform(get("/not-a-real-route"))
                 .andExpect(status().isUnauthorized());
     }
 }

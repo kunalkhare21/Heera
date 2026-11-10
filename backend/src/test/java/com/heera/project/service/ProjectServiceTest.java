@@ -93,7 +93,7 @@ class ProjectServiceTest {
 
         permissions.updatePermissions(
                 false, false, false, false, false, false,
-                true, false, false
+                true, false, false, false
         );
 
         when(permissionRepository.findByWorkspaceId(workspaceId))
@@ -212,9 +212,8 @@ class ProjectServiceTest {
 
         permissions.updatePermissions(
                 false, false, false, false, false, false,
-                false, false, true
+                false, false, true, false
         );
-
         when(permissionRepository.findByWorkspaceId(workspaceId))
                 .thenReturn(Optional.of(permissions));
 
@@ -352,7 +351,7 @@ class ProjectServiceTest {
 
         permissions.updatePermissions(
                 false, false, false, false, false, false,
-                false, true, false
+                false, true, false, false
         );
 
         when(permissionRepository.findByWorkspaceId(workspaceId))

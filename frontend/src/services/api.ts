@@ -1,3 +1,4 @@
+
 const API_BASE_URL = 'http://localhost:8080/api';
 
 export type AuthUser = {
@@ -25,6 +26,12 @@ export type Project = {
   workspaceId: number;
 };
 
+export type IssueStatus =
+  | 'OPEN'
+  | 'IN_PROGRESS'
+  | 'IN_REVIEW'
+  | 'DONE';
+
 export type Issue = {
   id: number;
   projectId: number;
@@ -32,12 +39,78 @@ export type Issue = {
   summary: string;
   description?: string | null;
   issueType: 'TASK' | 'BUG' | 'STORY' | 'EPIC';
-  status: string;
+  status: IssueStatus;
   priority: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
   reporterId: number;
   assigneeId: number | null;
   createdAt: string | null;
   updatedAt: string | null;
+};
+
+export type WorkspaceMember = {
+  userId: number;
+  fullName: string;
+  email: string;
+  role: string;
+};
+
+export type WorkspaceRole = 'OWNER' | 'ADMIN' | 'MEMBER';
+
+export type WorkspaceDetails = {
+  id: number;
+  name: string;
+  role: WorkspaceRole;
+  createdAt: string;
+};
+
+export type WorkspaceInvitation = {
+  id: number;
+  workspaceId: number;
+  workspaceName: string;
+  inviterUserId: number;
+  inviterName: string;
+  inviteeUserId: number | null;
+  inviteeName: string | null;
+  inviteeEmail: string;
+  role: WorkspaceRole;
+  status: 'PENDING' | 'ACCEPTED' | 'DECLINED' | 'EXPIRED';
+  createdAt: string;
+  expiresAt: string;
+  respondedAt: string | null;
+};
+
+export type WorkspaceAdminPermissions = {
+  workspaceId: number;
+  canRenameWorkspace: boolean;
+  canAddMembers: boolean;
+  canSendInvitations: boolean;
+  canRemoveMembers: boolean;
+  canChangeMemberRoles: boolean;
+  canManagePermissions: boolean;
+  canCreateProjects: boolean;
+  canDeleteProjects: boolean;
+  canManageProjectSettings: boolean;
+};
+export type IssueComment = {
+  id: number;
+  issueId: number;
+  userId: number;
+  authorName: string;
+  content: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type IssueActivity = {
+  id: number;
+  issueId: number;
+  actorId: number;
+  actorName: string;
+  action: string;
+  fieldName: string | null;
+  oldValue: string | null;
+  newValue: string | null;
+  createdAt: string;
 };
 
 const TOKEN_KEY = 'heera_access_token';
@@ -60,12 +133,18 @@ export function getStoredUser(): AuthUser | null {
   }
 }
 
-export function getStoredWorkspace(): Pick<RegisterResponse, 'workspaceId' | 'workspaceName' | 'role'> | null {
+export function getStoredWorkspace(): Pick<
+  RegisterResponse,
+  'workspaceId' | 'workspaceName' | 'role'
+> | null {
   const value = localStorage.getItem(WORKSPACE_KEY);
   if (!value) return null;
 
   try {
-    return JSON.parse(value) as Pick<RegisterResponse, 'workspaceId' | 'workspaceName' | 'role'>;
+    return JSON.parse(value) as Pick<
+      RegisterResponse,
+      'workspaceId' | 'workspaceName' | 'role'
+    >;
   } catch {
     localStorage.removeItem(WORKSPACE_KEY);
     return null;
@@ -74,28 +153,41 @@ export function getStoredWorkspace(): Pick<RegisterResponse, 'workspaceId' | 'wo
 
 export function saveLogin(response: LoginResponse): void {
   localStorage.setItem(TOKEN_KEY, response.accessToken);
-  localStorage.setItem(USER_KEY, JSON.stringify({
-    userId: response.userId,
-    fullName: response.fullName,
-    email: response.email,
-  }));
+  localStorage.setItem(
+    USER_KEY,
+    JSON.stringify({
+      userId: response.userId,
+      fullName: response.fullName,
+      email: response.email,
+    })
+  );
 }
 
 export function saveRegistration(response: RegisterResponse): void {
-  localStorage.setItem(USER_KEY, JSON.stringify({
-    userId: response.userId,
-    fullName: response.fullName,
-    email: response.email,
-  }));
-  localStorage.setItem(WORKSPACE_KEY, JSON.stringify({
-    workspaceId: response.workspaceId,
-    workspaceName: response.workspaceName,
-    role: response.role,
-  }));
+  localStorage.setItem(
+    USER_KEY,
+    JSON.stringify({
+      userId: response.userId,
+      fullName: response.fullName,
+      email: response.email,
+    })
+  );
+
+  localStorage.setItem(
+    WORKSPACE_KEY,
+    JSON.stringify({
+      workspaceId: response.workspaceId,
+      workspaceName: response.workspaceName,
+      role: response.role,
+    })
+  );
 }
 
 export function saveWorkspace(
-  workspace: Pick<RegisterResponse, 'workspaceId' | 'workspaceName' | 'role'>
+  workspace: Pick<
+    RegisterResponse,
+    'workspaceId' | 'workspaceName' | 'role'
+  >
 ): void {
   localStorage.setItem(WORKSPACE_KEY, JSON.stringify(workspace));
 }
@@ -106,7 +198,10 @@ export function clearSession(): void {
   localStorage.removeItem(WORKSPACE_KEY);
 }
 
-async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+async function request<T>(
+  path: string,
+  options: RequestInit = {}
+): Promise<T> {
   const token = getToken();
 
   const response = await fetch(`${API_BASE_URL}${path}`, {
@@ -118,14 +213,22 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     },
   });
 
+  const responseText = await response.text();
+
   if (!response.ok) {
     let message = `Request failed (${response.status})`;
 
-    try {
-      const data = await response.json() as { message?: string; detail?: string };
-      message = data.message || data.detail || message;
-    } catch {
-      // The response may not contain JSON.
+    if (responseText.trim()) {
+      try {
+        const data = JSON.parse(responseText) as {
+          message?: string;
+          detail?: string;
+        };
+
+        message = data.message || data.detail || message;
+      } catch {
+        message = responseText;
+      }
     }
 
     if (response.status === 401) {
@@ -135,9 +238,15 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     throw new Error(message);
   }
 
-  if (response.status === 204) return undefined as T;
+  if (!responseText.trim()) {
+    return undefined as T;
+  }
 
-  return response.json() as Promise<T>;
+  try {
+    return JSON.parse(responseText) as T;
+  } catch {
+    throw new Error('Server returned an invalid JSON response.');
+  }
 }
 
 export const api = {
@@ -160,15 +269,111 @@ export const api = {
     });
   },
 
+  getWorkspace(workspaceId: number) {
+    return request<WorkspaceDetails>(
+      `/workspaces/${workspaceId}`
+    );
+  },
+
+  listWorkspaceMembers(workspaceId: number) {
+    return request<WorkspaceMember[]>(
+      `/workspaces/${workspaceId}/members`
+    );
+  },
+
+  addWorkspaceMember(workspaceId: number, email: string) {
+    return request<WorkspaceMember>(
+      `/workspaces/${workspaceId}/members`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ email }),
+      }
+    );
+  },
+
+  updateWorkspaceMemberRole(
+    workspaceId: number,
+    userId: number,
+    role: WorkspaceRole
+  ) {
+    return request<WorkspaceMember>(
+      `/workspaces/${workspaceId}/members/${userId}/role`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ role }),
+      }
+    );
+  },
+
+  removeWorkspaceMember(workspaceId: number, userId: number) {
+    return request<void>(
+      `/workspaces/${workspaceId}/members/${userId}`,
+      { method: 'DELETE' }
+    );
+  },
+
+  createWorkspaceInvitation(
+    workspaceId: number,
+    email: string,
+    role: WorkspaceRole
+  ) {
+    return request<WorkspaceInvitation>(
+      `/workspaces/${workspaceId}/invitations`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ email, role }),
+      }
+    );
+  },
+
+  listMyInvitations() {
+    return request<WorkspaceInvitation[]>('/workspaces/invitations');
+  },
+
+  acceptWorkspaceInvitation(invitationId: number) {
+    return request<WorkspaceInvitation>(
+      `/workspaces/invitations/${invitationId}/accept`,
+      { method: 'POST' }
+    );
+  },
+
+  declineWorkspaceInvitation(invitationId: number) {
+    return request<WorkspaceInvitation>(
+      `/workspaces/invitations/${invitationId}/decline`,
+      { method: 'POST' }
+    );
+  },
+
+  getWorkspaceAdminPermissions(workspaceId: number) {
+    return request<WorkspaceAdminPermissions>(
+      `/workspaces/${workspaceId}/admin-permissions`
+    );
+  },
+
+  updateWorkspaceAdminPermissions(
+    workspaceId: number,
+    permissions: Omit<WorkspaceAdminPermissions, 'workspaceId'>
+  ) {
+    return request<WorkspaceAdminPermissions>(
+      `/workspaces/${workspaceId}/admin-permissions`,
+      {
+        method: 'PUT',
+        body: JSON.stringify(permissions),
+      }
+    );
+  },
   listProjects(workspaceId: number) {
     return request<Project[]>(`/workspaces/${workspaceId}/projects`);
   },
 
-  createProject(workspaceId: number, data: {
-    name: string;
-    projectKey: string;
-    description?: string;
-  }) {
+  createProject(
+    workspaceId: number,
+    data: {
+      name: string;
+      projectKey: string;
+      description?: string;
+    }
+  ) {
     return request<Project>(`/workspaces/${workspaceId}/projects`, {
       method: 'POST',
       body: JSON.stringify(data),
@@ -176,19 +381,127 @@ export const api = {
   },
 
   listIssues(workspaceId: number, projectId: number) {
-    return request<Issue[]>(`/workspaces/${workspaceId}/projects/${projectId}/issues`);
+    return request<Issue[]>(
+      `/workspaces/${workspaceId}/projects/${projectId}/issues`
+    );
   },
 
-  createIssue(workspaceId: number, projectId: number, data: {
-    summary: string;
-    description?: string;
-    issueType: Issue['issueType'];
-    priority: Issue['priority'];
-    assigneeId?: number;
-  }) {
-    return request<Issue>(`/workspaces/${workspaceId}/projects/${projectId}/issues`, {
-      method: 'POST',
-      body: JSON.stringify(data),
-    });
+  createIssue(
+    workspaceId: number,
+    projectId: number,
+    data: {
+      summary: string;
+      description?: string;
+      issueType: Issue['issueType'];
+      priority: Issue['priority'];
+      assigneeId?: number;
+    }
+  ) {
+    return request<Issue>(
+      `/workspaces/${workspaceId}/projects/${projectId}/issues`,
+      {
+        method: 'POST',
+        body: JSON.stringify(data),
+      }
+    );
+  },
+
+  updateIssue(
+    workspaceId: number,
+    projectId: number,
+    issueId: number,
+    data: {
+      summary: string;
+      description?: string | null;
+      issueType: Issue['issueType'];
+      priority: Issue['priority'];
+      assigneeId: number | null;
+    }
+  ) {
+    return request<Issue>(
+      `/workspaces/${workspaceId}/projects/${projectId}/issues/${issueId}`,
+      {
+        method: 'PUT',
+        body: JSON.stringify(data),
+      }
+    );
+  },
+
+  changeIssueStatus(
+    workspaceId: number,
+    projectId: number,
+    issueId: number,
+    status: IssueStatus
+  ) {
+    return request<Issue>(
+      `/workspaces/${workspaceId}/projects/${projectId}/issues/${issueId}/status`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ status }),
+      }
+    );
+  },
+
+  listComments(
+    workspaceId: number,
+    projectId: number,
+    issueId: number
+  ) {
+    return request<IssueComment[]>(
+      `/workspaces/${workspaceId}/projects/${projectId}/issues/${issueId}/comments`
+    );
+  },
+
+  createComment(
+    workspaceId: number,
+    projectId: number,
+    issueId: number,
+    content: string
+  ) {
+    return request<IssueComment>(
+      `/workspaces/${workspaceId}/projects/${projectId}/issues/${issueId}/comments`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ content }),
+      }
+    );
+  },
+
+  updateComment(
+    workspaceId: number,
+    projectId: number,
+    issueId: number,
+    commentId: number,
+    content: string
+  ) {
+    return request<IssueComment>(
+      `/workspaces/${workspaceId}/projects/${projectId}/issues/${issueId}/comments/${commentId}`,
+      {
+        method: 'PUT',
+        body: JSON.stringify({ content }),
+      }
+    );
+  },
+
+  deleteComment(
+    workspaceId: number,
+    projectId: number,
+    issueId: number,
+    commentId: number
+  ) {
+    return request<void>(
+      `/workspaces/${workspaceId}/projects/${projectId}/issues/${issueId}/comments/${commentId}`,
+      { method: 'DELETE' }
+    );
+  },
+
+  listIssueActivity(
+    workspaceId: number,
+    projectId: number,
+    issueId: number
+  ) {
+    return request<IssueActivity[]>(
+      `/workspaces/${workspaceId}/projects/${projectId}/issues/${issueId}/activity`
+    );
   },
 };

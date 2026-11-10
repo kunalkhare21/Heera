@@ -1,5 +1,7 @@
 package com.heera.issue.service;
 
+import jakarta.persistence.EntityManager;
+import com.heera.issue.activity.IssueActivityService;
 import com.heera.issue.Issue;
 import com.heera.issue.IssueRepository;
 import com.heera.issue.dto.ChangeIssueStatusRequest;
@@ -12,6 +14,10 @@ import com.heera.project.ProjectRepository;
 import com.heera.user.UserRepository;
 import com.heera.workspace.WorkspaceMembershipRepository;
 import com.heera.workspace.WorkspaceRepository;
+import com.heera.workspace.WorkspaceAdminPermissionRepository;
+import com.heera.workspace.WorkspaceMembership;
+import com.heera.workspace.WorkspaceAdminPermission;
+
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -20,11 +26,16 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -32,6 +43,9 @@ class IssueServiceTest {
 
     @Mock
     private IssueRepository issueRepository;
+
+    @Mock
+    private IssueActivityService activityService;
 
     @Mock
     private ProjectRepository projectRepository;
@@ -43,7 +57,13 @@ class IssueServiceTest {
     private WorkspaceMembershipRepository membershipRepository;
 
     @Mock
+    private WorkspaceAdminPermissionRepository permissionRepository;
+
+    @Mock
     private UserRepository userRepository;
+
+    @Mock
+    private EntityManager entityManager;
 
     private IssueService service;
 
@@ -54,7 +74,10 @@ class IssueServiceTest {
                 projectRepository,
                 workspaceRepository,
                 membershipRepository,
-                userRepository
+                permissionRepository,
+                userRepository,
+                activityService,
+                entityManager
         );
     }
 
@@ -207,6 +230,8 @@ class IssueServiceTest {
                 projectId, 5L, "Old summary", "Old description",
                 "TASK", "OPEN", "LOW", 1L, null);
 
+        ReflectionTestUtils.setField(issue, "id", issueId);
+
         when(workspaceRepository.existsById(workspaceId)).thenReturn(true);
         when(membershipRepository.existsByWorkspaceIdAndUserId(
                 workspaceId, userId)).thenReturn(true);
@@ -233,6 +258,16 @@ class IssueServiceTest {
         assertEquals("HIGH", response.priority());
         assertNull(response.assigneeId());
         assertEquals("OPEN", response.status());
+        verify(activityService, times(4)).recordActivity(
+                eq(issueId),
+                eq(userId),
+                eq("ISSUE_FIELD_CHANGED"),
+                anyString(),
+                any(),
+                any()
+        );
+        verify(issueRepository).saveAndFlush(issue);
+        verify(entityManager).refresh(issue);
     }
 
     @Test
@@ -248,6 +283,7 @@ class IssueServiceTest {
         Issue issue = new Issue(
                 projectId, 5L, "Test issue", null,
                 "TASK", "OPEN", "MEDIUM", 1L, null);
+        ReflectionTestUtils.setField(issue, "id", issueId);
 
         when(workspaceRepository.existsById(workspaceId)).thenReturn(true);
         when(membershipRepository.existsByWorkspaceIdAndUserId(
@@ -265,6 +301,16 @@ class IssueServiceTest {
 
         assertEquals("HAT-5", response.issueKey());
         assertEquals("IN_PROGRESS", response.status());
+        verify(activityService).recordActivity(
+                eq(issueId),
+                eq(userId),
+                eq("ISSUE_STATUS_CHANGED"),
+                eq("status"),
+                eq("OPEN"),
+                eq("IN_PROGRESS")
+        );
+        verify(issueRepository).saveAndFlush(issue);
+        verify(entityManager).refresh(issue);
     }
 
     @Test
@@ -374,4 +420,203 @@ class IssueServiceTest {
 
         assertEquals(HttpStatus.NOT_FOUND, exception.getStatusCode());
     }
+
+    @Test
+    void ownerCanDeleteIssueWithoutAdminPermission() {
+        Long workspaceId = 10L;
+        Long projectId = 1L;
+        Long issueId = 5L;
+        Long userId = 1L;
+
+        stubDeleteAccess(workspaceId, projectId, userId, "OWNER");
+
+        Issue issue = createDeleteTestIssue(projectId);
+        when(issueRepository.findByIdAndProjectId(issueId, projectId))
+                .thenReturn(Optional.of(issue));
+
+        service.deleteIssue(workspaceId, projectId, issueId, userId);
+
+        verify(issueRepository).delete(issue);
+        verify(permissionRepository, never()).findByWorkspaceId(anyLong());
+    }
+
+    @Test
+    void adminCanDeleteIssueWhenPermissionIsEnabled() {
+        Long workspaceId = 10L;
+        Long projectId = 1L;
+        Long issueId = 5L;
+        Long userId = 2L;
+
+        stubDeleteAccess(workspaceId, projectId, userId, "ADMIN");
+
+        WorkspaceAdminPermission permission =
+                new WorkspaceAdminPermission(workspaceId);
+
+        permission.updatePermissions(
+                false, false, false, false, false,
+                false, false, false, false, true
+        );
+
+        when(permissionRepository.findByWorkspaceId(workspaceId))
+                .thenReturn(Optional.of(permission));
+
+        Issue issue = createDeleteTestIssue(projectId);
+        when(issueRepository.findByIdAndProjectId(issueId, projectId))
+                .thenReturn(Optional.of(issue));
+
+        service.deleteIssue(workspaceId, projectId, issueId, userId);
+
+        verify(issueRepository).delete(issue);
+    }
+
+    @Test
+    void adminCannotDeleteIssueWhenPermissionIsDisabled() {
+        Long workspaceId = 10L;
+        Long projectId = 1L;
+        Long issueId = 5L;
+        Long userId = 2L;
+
+        stubDeleteAccess(workspaceId, projectId, userId, "ADMIN");
+
+        WorkspaceAdminPermission permission =
+                new WorkspaceAdminPermission(workspaceId);
+
+        when(permissionRepository.findByWorkspaceId(workspaceId))
+                .thenReturn(Optional.of(permission));
+
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class,
+                () -> service.deleteIssue(
+                        workspaceId, projectId, issueId, userId)
+        );
+
+        assertEquals(HttpStatus.FORBIDDEN, exception.getStatusCode());
+        verify(issueRepository, never()).delete(any(Issue.class));
+    }
+
+    @Test
+    void adminCannotDeleteIssueWhenPermissionRecordIsMissing() {
+        Long workspaceId = 10L;
+        Long projectId = 1L;
+        Long issueId = 5L;
+        Long userId = 2L;
+
+        stubDeleteAccess(workspaceId, projectId, userId, "ADMIN");
+
+        when(permissionRepository.findByWorkspaceId(workspaceId))
+                .thenReturn(Optional.empty());
+
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class,
+                () -> service.deleteIssue(
+                        workspaceId, projectId, issueId, userId)
+        );
+
+        assertEquals(HttpStatus.FORBIDDEN, exception.getStatusCode());
+        verify(issueRepository, never()).delete(any(Issue.class));
+    }
+
+    @Test
+    void memberCannotDeleteIssue() {
+        Long workspaceId = 10L;
+        Long projectId = 1L;
+        Long issueId = 5L;
+        Long userId = 3L;
+
+        stubDeleteAccess(workspaceId, projectId, userId, "MEMBER");
+
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class,
+                () -> service.deleteIssue(
+                        workspaceId, projectId, issueId, userId)
+        );
+
+        assertEquals(HttpStatus.FORBIDDEN, exception.getStatusCode());
+        verify(issueRepository, never()).delete(any(Issue.class));
+        verify(permissionRepository, never()).findByWorkspaceId(anyLong());
+    }
+
+    @Test
+    void nonMemberCannotDeleteIssue() {
+        Long workspaceId = 10L;
+        Long projectId = 1L;
+        Long issueId = 5L;
+        Long userId = 99L;
+
+        when(workspaceRepository.existsById(workspaceId)).thenReturn(true);
+        when(membershipRepository.existsByWorkspaceIdAndUserId(
+                workspaceId, userId)).thenReturn(false);
+
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class,
+                () -> service.deleteIssue(
+                        workspaceId, projectId, issueId, userId)
+        );
+
+        assertEquals(HttpStatus.NOT_FOUND, exception.getStatusCode());
+        verify(issueRepository, never()).delete(any(Issue.class));
+    }
+
+    @Test
+    void cannotDeleteIssueFromAnotherProject() {
+        Long workspaceId = 10L;
+        Long projectId = 1L;
+        Long issueId = 5L;
+        Long userId = 1L;
+
+        stubDeleteAccess(workspaceId, projectId, userId, "OWNER");
+
+        when(issueRepository.findByIdAndProjectId(issueId, projectId))
+                .thenReturn(Optional.empty());
+
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class,
+                () -> service.deleteIssue(
+                        workspaceId, projectId, issueId, userId)
+        );
+
+        assertEquals(HttpStatus.NOT_FOUND, exception.getStatusCode());
+        verify(issueRepository, never()).delete(any(Issue.class));
+    }
+
+    private void stubDeleteAccess(
+            Long workspaceId,
+            Long projectId,
+            Long userId,
+            String role) {
+
+        Project project = mock(Project.class);
+
+        when(workspaceRepository.existsById(workspaceId))
+                .thenReturn(true);
+
+        when(membershipRepository.existsByWorkspaceIdAndUserId(
+                workspaceId, userId))
+                .thenReturn(true);
+
+        when(projectRepository.findByIdAndWorkspaceId(
+                projectId, workspaceId))
+                .thenReturn(Optional.of(project));
+
+        when(membershipRepository.findByWorkspaceIdAndUserId(
+                workspaceId, userId))
+                .thenReturn(Optional.of(
+                        new WorkspaceMembership(workspaceId, userId, role)
+                ));
+    }
+
+    private Issue createDeleteTestIssue(Long projectId) {
+        return new Issue(
+                projectId,
+                5L,
+                "Issue to delete",
+                null,
+                "TASK",
+                "OPEN",
+                "MEDIUM",
+                1L,
+                null
+        );
+    }
+
 }
