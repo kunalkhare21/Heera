@@ -1,6 +1,8 @@
+
 package com.heera.issue;
 
 import jakarta.persistence.*;
+import java.math.BigDecimal;
 import java.time.Instant;
 
 @Entity
@@ -20,6 +22,18 @@ import java.time.Instant;
         @Index(
             name = "idx_issues_assignee",
             columnList = "assignee_id"
+        ),
+        @Index(
+            name = "idx_issues_epic",
+            columnList = "epic_id"
+        ),
+        @Index(
+            name = "idx_issues_parent",
+            columnList = "parent_issue_id"
+        ),
+        @Index(
+            name = "idx_issues_backlog",
+            columnList = "project_id, backlog_rank"
         )
     }
 )
@@ -56,6 +70,21 @@ public class Issue {
     @Column(name = "assignee_id")
     private Long assigneeId;
 
+    @Column(name = "epic_id")
+    private Long epicId;
+
+    @Column(name = "parent_issue_id")
+    private Long parentIssueId;
+
+    @Column(name = "story_points", precision = 6, scale = 2)
+    private BigDecimal storyPoints;
+
+    @Column(name = "acceptance_criteria", columnDefinition = "TEXT")
+    private String acceptanceCriteria;
+
+    @Column(name = "backlog_rank", length = 100)
+    private String backlogRank;
+
     @Column(
         name = "created_at",
         nullable = false,
@@ -85,6 +114,7 @@ public class Issue {
             String priority,
             Long reporterId,
             Long assigneeId) {
+
         this.projectId = projectId;
         this.issueNumber = issueNumber;
         this.summary = summary;
@@ -108,6 +138,20 @@ public class Issue {
         this.issueType = issueType;
         this.priority = priority;
         this.assigneeId = assigneeId;
+    }
+
+    public void updateAgileDetails(
+            Long epicId,
+            Long parentIssueId,
+            BigDecimal storyPoints,
+            String acceptanceCriteria,
+            String backlogRank) {
+
+        this.epicId = epicId;
+        this.parentIssueId = parentIssueId;
+        this.storyPoints = storyPoints;
+        this.acceptanceCriteria = acceptanceCriteria;
+        this.backlogRank = backlogRank;
     }
 
     public void changeStatus(String status) {
@@ -156,6 +200,26 @@ public class Issue {
 
     public Long getAssigneeId() {
         return assigneeId;
+    }
+
+    public Long getEpicId() {
+        return epicId;
+    }
+
+    public Long getParentIssueId() {
+        return parentIssueId;
+    }
+
+    public BigDecimal getStoryPoints() {
+        return storyPoints;
+    }
+
+    public String getAcceptanceCriteria() {
+        return acceptanceCriteria;
+    }
+
+    public String getBacklogRank() {
+        return backlogRank;
     }
 
     public Instant getCreatedAt() {

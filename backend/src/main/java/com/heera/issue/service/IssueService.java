@@ -24,6 +24,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Objects;
 
@@ -91,10 +92,22 @@ public class IssueService {
 
         validateAssignee(workspaceId, request.assigneeId());
 
+        validateAgileDetails(
+                projectId,
+                request.issueType().name(),
+                request.epicId(),
+                request.parentIssueId(),
+                request.storyPoints(),
+                null
+        );
+
         Long nextIssueNumber =
                 issueRepository.findMaxIssueNumberByProjectId(projectId) + 1;
 
         String description = normalizeDescription(request.description());
+        String acceptanceCriteria =
+                normalizeDescription(request.acceptanceCriteria());
+        String backlogRank = normalizeBacklogRank(request.backlogRank());
 
         Issue issue = new Issue(
                 project.getId(),
@@ -106,6 +119,14 @@ public class IssueService {
                 request.priority().name(),
                 reporterId,
                 request.assigneeId()
+        );
+
+        issue.updateAgileDetails(
+                request.epicId(),
+                request.parentIssueId(),
+                request.storyPoints(),
+                acceptanceCriteria,
+                backlogRank
         );
 
         Issue savedIssue = issueRepository.save(issue);
@@ -136,18 +157,40 @@ public class IssueService {
 
         validateAssignee(workspaceId, request.assigneeId());
 
+        validateAgileDetails(
+                projectId,
+                request.issueType().name(),
+                request.epicId(),
+                request.parentIssueId(),
+                request.storyPoints(),
+                issueId
+        );
+        validateExistingChildren(issueId, request.issueType().name());
+
         String newSummary = request.summary().trim();
         String newDescription = normalizeDescription(request.description());
         String newIssueType = request.issueType().name();
         String newPriority = request.priority().name();
         Long newAssigneeId = request.assigneeId();
 
+        Long newEpicId = request.epicId();
+        Long newParentIssueId = request.parentIssueId();
+        BigDecimal newStoryPoints = request.storyPoints();
+        String newAcceptanceCriteria =
+                normalizeDescription(request.acceptanceCriteria());
+        String newBacklogRank = normalizeBacklogRank(request.backlogRank());
+
         boolean changed =
                 !Objects.equals(issue.getSummary(), newSummary)
                 || !Objects.equals(issue.getDescription(), newDescription)
                 || !Objects.equals(issue.getIssueType(), newIssueType)
                 || !Objects.equals(issue.getPriority(), newPriority)
-                || !Objects.equals(issue.getAssigneeId(), newAssigneeId);
+                || !Objects.equals(issue.getAssigneeId(), newAssigneeId)
+                || !Objects.equals(issue.getEpicId(), newEpicId)
+                || !Objects.equals(issue.getParentIssueId(), newParentIssueId)
+                || !Objects.equals(issue.getStoryPoints(), newStoryPoints)
+                || !Objects.equals(issue.getAcceptanceCriteria(), newAcceptanceCriteria)
+                || !Objects.equals(issue.getBacklogRank(), newBacklogRank);
 
         recordIfChanged(
                 issue.getId(), userId, "summary",
@@ -169,12 +212,40 @@ public class IssueService {
                 issue.getId(), userId, "assigneeId",
                 issue.getAssigneeId(), newAssigneeId);
 
+        recordIfChanged(
+                issue.getId(), userId, "epicId",
+                issue.getEpicId(), newEpicId);
+
+        recordIfChanged(
+                issue.getId(), userId, "parentIssueId",
+                issue.getParentIssueId(), newParentIssueId);
+
+        recordIfChanged(
+                issue.getId(), userId, "storyPoints",
+                issue.getStoryPoints(), newStoryPoints);
+
+        recordIfChanged(
+                issue.getId(), userId, "acceptanceCriteria",
+                issue.getAcceptanceCriteria(), newAcceptanceCriteria);
+
+        recordIfChanged(
+                issue.getId(), userId, "backlogRank",
+                issue.getBacklogRank(), newBacklogRank);
+
         issue.updateDetails(
                 newSummary,
                 newDescription,
                 newIssueType,
                 newPriority,
                 newAssigneeId
+        );
+
+        issue.updateAgileDetails(
+                newEpicId,
+                newParentIssueId,
+                newStoryPoints,
+                newAcceptanceCriteria,
+                newBacklogRank
         );
 
         if (changed) {
@@ -221,6 +292,111 @@ public class IssueService {
         return toResponse(issue, project);
     }
 
+
+        private void validateExistingChildren(
+                Long issueId,
+                String newIssueType) {
+
+        boolean hasSubTasks =
+                issueRepository.existsByParentIssueId(issueId);
+
+        boolean hasEpicChildren =
+                issueRepository.existsByEpicId(issueId);
+
+        if (hasEpicChildren && !"EPIC".equals(newIssueType)) {
+                throw new ResponseStatusException(
+                        HttpStatus.BAD_REQUEST,
+                        "This issue has Epic-linked issues and cannot be changed from EPIC type."
+                );
+        }
+
+        if (hasSubTasks
+                && !List.of("STORY", "TASK", "BUG").contains(newIssueType)) {
+                throw new ResponseStatusException(
+                        HttpStatus.BAD_REQUEST,
+                        "This issue has Sub-tasks and must remain a Story, Task, or Bug."
+                );
+        }
+        }
+
+    private void validateAgileDetails(
+            Long projectId,
+            String issueType,
+            Long epicId,
+            Long parentIssueId,
+            BigDecimal storyPoints,
+            Long currentIssueId) {
+
+        if ("EPIC".equals(issueType)) {
+            if (epicId != null || parentIssueId != null) {
+                throw new ResponseStatusException(
+                        HttpStatus.BAD_REQUEST,
+                        "An Epic cannot have another Epic or parent issue."
+                );
+            }
+        }
+
+        if ("SUB_TASK".equals(issueType)) {
+            if (epicId != null) {
+                throw new ResponseStatusException(
+                        HttpStatus.BAD_REQUEST,
+                        "A Sub-task cannot be directly assigned to an Epic. It inherits its Epic from its parent."
+                );
+            }
+
+            if (parentIssueId == null) {
+                throw new ResponseStatusException(
+                        HttpStatus.BAD_REQUEST,
+                        "A Sub-task must have a parent issue."
+                );
+            }
+        } else if (parentIssueId != null) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Only Sub-tasks can have a parent issue."
+            );
+        }
+
+        if (currentIssueId != null
+                && currentIssueId.equals(parentIssueId)) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "An issue cannot be its own parent."
+            );
+        }
+
+        if (epicId != null) {
+            Issue epic = requireIssue(projectId, epicId);
+
+            if (!"EPIC".equals(epic.getIssueType())) {
+                throw new ResponseStatusException(
+                        HttpStatus.BAD_REQUEST,
+                        "The selected Epic must be an issue of type EPIC."
+                );
+            }
+
+            if (currentIssueId != null
+                    && currentIssueId.equals(epicId)) {
+                throw new ResponseStatusException(
+                        HttpStatus.BAD_REQUEST,
+                        "An issue cannot be its own Epic."
+                );
+            }
+        }
+
+        if (parentIssueId != null) {
+            Issue parent = requireIssue(projectId, parentIssueId);
+
+            if (!List.of("STORY", "TASK", "BUG")
+                    .contains(parent.getIssueType())) {
+                throw new ResponseStatusException(
+                        HttpStatus.BAD_REQUEST,
+                        "A Sub-task parent must be a Story, Task, or Bug."
+                );
+            }
+        }
+    }
+
     private void recordIfChanged(
             Long issueId,
             Long actorId,
@@ -242,51 +418,51 @@ public class IssueService {
         );
     }
 
-        @Transactional
-        public void deleteIssue(
-                Long workspaceId,
-                Long projectId,
-                Long issueId,
-                Long userId) {
+    @Transactional
+    public void deleteIssue(
+            Long workspaceId,
+            Long projectId,
+            Long issueId,
+            Long userId) {
 
-                requireWorkspaceMembership(workspaceId, userId);
-                requireProject(workspaceId, projectId);
+        requireWorkspaceMembership(workspaceId, userId);
+        requireProject(workspaceId, projectId);
 
-                WorkspaceMembership membership = membershipRepository
-                        .findByWorkspaceIdAndUserId(workspaceId, userId)
-                        .orElseThrow(() -> new ResponseStatusException(
-                                HttpStatus.NOT_FOUND,
-                                "Workspace membership not found."
-                        ));
+        WorkspaceMembership membership = membershipRepository
+                .findByWorkspaceIdAndUserId(workspaceId, userId)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND,
+                        "Workspace membership not found."
+                ));
 
-                String role = membership.getRole();
+        String role = membership.getRole();
 
-                if ("ADMIN".equalsIgnoreCase(role)) {
+        if ("ADMIN".equalsIgnoreCase(role)) {
 
-                boolean canDeleteIssues = permissionRepository
-                        .findByWorkspaceId(workspaceId)
-                        .map(WorkspaceAdminPermission::canDeleteIssues)
-                        .orElse(false);
+            boolean canDeleteIssues = permissionRepository
+                    .findByWorkspaceId(workspaceId)
+                    .map(WorkspaceAdminPermission::canDeleteIssues)
+                    .orElse(false);
 
-                if (!canDeleteIssues) {
-                        throw new ResponseStatusException(
-                                HttpStatus.FORBIDDEN,
-                                "You do not have permission to delete issues."
-                        );
-                }
-
-                } else if (!"OWNER".equalsIgnoreCase(role)) {
-
+            if (!canDeleteIssues) {
                 throw new ResponseStatusException(
                         HttpStatus.FORBIDDEN,
                         "You do not have permission to delete issues."
                 );
-                }
+            }
 
-                Issue issue = requireIssue(projectId, issueId);
+        } else if (!"OWNER".equalsIgnoreCase(role)) {
 
-                issueRepository.delete(issue);
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "You do not have permission to delete issues."
+            );
         }
+
+        Issue issue = requireIssue(projectId, issueId);
+
+        issueRepository.delete(issue);
+    }
 
     private void validateAssignee(Long workspaceId, Long assigneeId) {
         if (assigneeId != null
@@ -303,6 +479,12 @@ public class IssueService {
         return description == null || description.isBlank()
                 ? null
                 : description.trim();
+    }
+
+    private String normalizeBacklogRank(String backlogRank) {
+        return backlogRank == null || backlogRank.isBlank()
+                ? null
+                : backlogRank.trim();
     }
 
     private Issue requireIssue(Long projectId, Long issueId) {
@@ -325,7 +507,12 @@ public class IssueService {
                 issue.getReporterId(),
                 issue.getAssigneeId(),
                 issue.getCreatedAt(),
-                issue.getUpdatedAt()
+                issue.getUpdatedAt(),
+                issue.getEpicId(),
+                issue.getParentIssueId(),
+                issue.getStoryPoints(),
+                issue.getAcceptanceCriteria(),
+                issue.getBacklogRank()
         );
     }
 

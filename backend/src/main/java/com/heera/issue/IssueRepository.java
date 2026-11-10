@@ -15,6 +15,10 @@ public interface IssueRepository extends JpaRepository<Issue, Long> {
 
     Optional<Issue> findByIdAndProjectId(Long id, Long projectId);
 
+    boolean existsByParentIssueId(Long parentIssueId);
+
+    boolean existsByEpicId(Long epicId);
+
     @Query("SELECT COALESCE(MAX(i.issueNumber), 0) FROM Issue i WHERE i.projectId = :projectId")
     Long findMaxIssueNumberByProjectId(@Param("projectId") Long projectId);
 

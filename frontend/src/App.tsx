@@ -47,6 +47,11 @@ function App() {
   const [description, setDescription] = useState('');
   const [issueType, setIssueType] = useState<Issue['issueType']>('TASK');
   const [priority, setPriority] = useState<Issue['priority']>('MEDIUM');
+  const [epicId, setEpicId] = useState<number | null>(null);
+  const [parentIssueId, setParentIssueId] = useState<number | null>(null);
+  const [storyPoints, setStoryPoints] = useState('');
+  const [acceptanceCriteria, setAcceptanceCriteria] = useState('');
+  const [backlogRank, setBacklogRank] = useState('');
 
   // Issue detail, comments and activity state
   const [selectedIssue, setSelectedIssue] = useState<Issue | null>(null);
@@ -385,7 +390,12 @@ function App() {
           description: selectedIssue.description,
           issueType: selectedIssue.issueType,
           priority: selectedIssue.priority,
-          assigneeId
+          assigneeId,
+          epicId: selectedIssue.epicId,
+          parentIssueId: selectedIssue.parentIssueId,
+          storyPoints: selectedIssue.storyPoints,
+          acceptanceCriteria: selectedIssue.acceptanceCriteria,
+          backlogRank: selectedIssue.backlogRank
         }
       );
 
@@ -428,6 +438,55 @@ function App() {
       setDetailBusy(false);
     }
   }
+
+  async function handleSaveAgileDetails() {
+    if (!workspaceId || !selectedProjectId || !selectedIssue) return;
+
+    if (
+      selectedIssue.issueType === 'SUB_TASK' &&
+      !selectedIssue.parentIssueId
+    ) {
+      setDetailError('Please select a parent issue for this sub-task.');
+      return;
+    }
+
+    setDetailBusy(true);
+    setDetailError('');
+
+    try {
+      const updated = await api.updateIssue(
+        workspaceId,
+        selectedProjectId,
+        selectedIssue.id,
+        {
+          summary: selectedIssue.summary,
+          description: selectedIssue.description,
+          issueType: selectedIssue.issueType,
+          priority: selectedIssue.priority,
+          assigneeId: selectedIssue.assigneeId,
+          epicId: selectedIssue.epicId,
+          parentIssueId: selectedIssue.parentIssueId,
+          storyPoints: selectedIssue.storyPoints,
+          acceptanceCriteria: selectedIssue.acceptanceCriteria,
+          backlogRank: selectedIssue.backlogRank
+        }
+      );
+
+      setSelectedIssue(updated);
+      setIssues((items) =>
+        items.map((item) => item.id === updated.id ? updated : item)
+      );
+
+      await refreshIssueDetails();
+    } catch (err) {
+      setDetailError(
+        err instanceof Error ? err.message : 'Could not update Agile details.'
+      );
+    } finally {
+      setDetailBusy(false);
+    }
+  }
+
   async function handleCreateComment(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
@@ -650,7 +709,12 @@ function App() {
         summary: summary.trim(),
         description: description.trim() || undefined,
         issueType,
-        priority
+        priority,
+        epicId,
+        parentIssueId,
+        storyPoints: storyPoints.trim() ? Number(storyPoints) : null,
+        acceptanceCriteria: acceptanceCriteria.trim() || null,
+        backlogRank: backlogRank.trim() || null
       });
 
       setIssues((items) => [...items, created]);
@@ -659,6 +723,11 @@ function App() {
       setDescription('');
       setIssueType('TASK');
       setPriority('MEDIUM');
+      setEpicId(null);
+      setParentIssueId(null);
+      setStoryPoints('');
+      setAcceptanceCriteria('');
+      setBacklogRank('');
       setNotice(`${created.issueKey} created successfully.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not create issue.');
@@ -1227,9 +1296,125 @@ function App() {
               <label>Summary<input value={summary} onChange={(e) => setSummary(e.target.value)} placeholder="What needs to be done?" required maxLength={255}/></label>
               <label>Description <span className="optional-label">Optional</span><textarea value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Add details, context or acceptance criteria..." rows={4} maxLength={10000}/></label>
               <div className="form-two-col">
-                <label>Issue type<select value={issueType} onChange={(e) => setIssueType(e.target.value as Issue['issueType'])}><option value="TASK">Task</option><option value="BUG">Bug</option><option value="STORY">Story</option><option value="EPIC">Epic</option></select></label>
-                <label>Priority<select value={priority} onChange={(e) => setPriority(e.target.value as Issue['priority'])}><option value="LOW">Low</option><option value="MEDIUM">Medium</option><option value="HIGH">High</option><option value="CRITICAL">Critical</option></select></label>
+                <label>
+                  Issue type
+                  <select
+                    value={issueType}
+                    onChange={(e) => {
+                      const nextType = e.target.value as Issue['issueType'];
+                      setIssueType(nextType);
+                      setEpicId(null);
+                      setParentIssueId(null);
+                    }}
+                  >
+                    <option value="EPIC">Epic</option>
+                    <option value="STORY">Story</option>
+                    <option value="TASK">Task</option>
+                    <option value="BUG">Bug</option>
+                    <option value="SUB_TASK">Sub-task</option>
+                  </select>
+                </label>
+
+                <label>
+                  Priority
+                  <select
+                    value={priority}
+                    onChange={(e) => setPriority(e.target.value as Issue['priority'])}
+                  >
+                    <option value="LOW">Low</option>
+                    <option value="MEDIUM">Medium</option>
+                    <option value="HIGH">High</option>
+                    <option value="CRITICAL">Critical</option>
+                  </select>
+                </label>
               </div>
+
+              {issueType === 'SUB_TASK' ? (
+                <label>
+                  Parent issue
+                  <select
+                    value={parentIssueId ?? ''}
+                    onChange={(e) =>
+                      setParentIssueId(e.target.value ? Number(e.target.value) : null)
+                    }
+                    required
+                  >
+                    <option value="">Select parent issue</option>
+                    {issues
+                      .filter(
+                        (item) =>
+                          item.projectId === selectedProjectId &&
+                          ['STORY', 'TASK', 'BUG'].includes(item.issueType)
+                      )
+                      .map((item) => (
+                        <option key={item.id} value={item.id}>
+                          {item.issueKey} — {item.summary}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+              ) : issueType !== 'EPIC' ? (
+                <label>
+                  Epic <span className="optional-label">Optional</span>
+                  <select
+                    value={epicId ?? ''}
+                    onChange={(e) =>
+                      setEpicId(e.target.value ? Number(e.target.value) : null)
+                    }
+                  >
+                    <option value="">No epic</option>
+                    {issues
+                      .filter(
+                        (item) =>
+                          item.projectId === selectedProjectId && item.issueType === 'EPIC'
+                      )
+                      .map((item) => (
+                        <option key={item.id} value={item.id}>
+                          {item.issueKey} — {item.summary}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+              ) : null}
+
+              {issueType !== 'EPIC' && (
+                <div className="form-two-col">
+                  <label>
+                    Story points <span className="optional-label">Optional</span>
+                    <input
+                      type="number"
+                      min="0"
+                      max="9999.99"
+                      step="0.01"
+                      value={storyPoints}
+                      onChange={(e) => setStoryPoints(e.target.value)}
+                      placeholder="e.g. 3"
+                    />
+                  </label>
+
+                  <label>
+                    Backlog rank <span className="optional-label">Optional</span>
+                    <input
+                      value={backlogRank}
+                      onChange={(e) => setBacklogRank(e.target.value)}
+                      maxLength={100}
+                      placeholder="e.g. 100"
+                    />
+                  </label>
+                </div>
+              )}
+
+              <label>
+                Acceptance criteria <span className="optional-label">Optional</span>
+                <textarea
+                  value={acceptanceCriteria}
+                  onChange={(e) => setAcceptanceCriteria(e.target.value)}
+                  placeholder="Define the conditions for completing this work..."
+                  rows={3}
+                  maxLength={10000}
+                />
+              </label>
+
               <div className="modal-actions"><button type="button" className="secondary-button" onClick={() => setShowIssueForm(false)}>Cancel</button><button className="primary-button" type="submit" disabled={busy || !selectedProjectId}>{busy ? 'Creating...' : 'Create issue'} <ArrowRight size={15}/></button></div>
             </form>
           </section>
@@ -1301,6 +1486,156 @@ function App() {
             <div className="issue-detail-description">
               <h3>Description</h3>
               <p>{selectedIssue.description?.trim() || 'No description has been added to this issue.'}</p>
+            </div>
+
+            <div className="issue-detail-description">
+              <h3>Agile Details</h3>
+
+              {selectedIssue.issueType !== 'EPIC' && (
+                <>
+                  {selectedIssue.issueType === 'SUB_TASK' ? (
+                    <label>
+                      Parent issue
+                      <select
+                        className="detail-control"
+                        value={selectedIssue.parentIssueId ?? ''}
+                        onChange={(e) =>
+                          setSelectedIssue((current) =>
+                            current
+                              ? {
+                                  ...current,
+                                  parentIssueId: e.target.value
+                                    ? Number(e.target.value)
+                                    : null
+                                }
+                              : current
+                          )
+                        }
+                        disabled={detailBusy || detailLoading}
+                      >
+                        <option value="">Select parent issue</option>
+                        {issues
+                          .filter(
+                            (item) =>
+                              item.projectId === selectedProjectId &&
+                              ['STORY', 'TASK', 'BUG'].includes(item.issueType)
+                          )
+                          .map((item) => (
+                            <option key={item.id} value={item.id}>
+                              {item.issueKey} — {item.summary}
+                            </option>
+                          ))}
+                      </select>
+                    </label>
+                  ) : (
+                    <label>
+                      Epic
+                      <select
+                        className="detail-control"
+                        value={selectedIssue.epicId ?? ''}
+                        onChange={(e) =>
+                          setSelectedIssue((current) =>
+                            current
+                              ? {
+                                  ...current,
+                                  epicId: e.target.value ? Number(e.target.value) : null
+                                }
+                              : current
+                          )
+                        }
+                        disabled={detailBusy || detailLoading}
+                      >
+                        <option value="">No epic</option>
+                        {issues
+                          .filter(
+                            (item) =>
+                              item.projectId === selectedProjectId &&
+                              item.issueType === 'EPIC' &&
+                              item.id !== selectedIssue.id
+                          )
+                          .map((item) => (
+                            <option key={item.id} value={item.id}>
+                              {item.issueKey} — {item.summary}
+                            </option>
+                          ))}
+                      </select>
+                    </label>
+                  )}
+
+                  <label>
+                    Story points
+                    <input
+                      className="detail-control"
+                      type="number"
+                      min="0"
+                      max="9999.99"
+                      step="0.01"
+                      value={selectedIssue.storyPoints ?? ''}
+                      onChange={(e) =>
+                        setSelectedIssue((current) =>
+                          current
+                            ? {
+                                ...current,
+                                storyPoints: e.target.value
+                                  ? Number(e.target.value)
+                                  : null
+                              }
+                            : current
+                        )
+                      }
+                      disabled={detailBusy || detailLoading}
+                    />
+                  </label>
+
+                  <label>
+                    Backlog rank
+                    <input
+                      className="detail-control"
+                      maxLength={100}
+                      value={selectedIssue.backlogRank ?? ''}
+                      onChange={(e) =>
+                        setSelectedIssue((current) =>
+                          current
+                            ? { ...current, backlogRank: e.target.value || null }
+                            : current
+                        )
+                      }
+                      disabled={detailBusy || detailLoading}
+                    />
+                  </label>
+
+                  <label>
+                    Acceptance criteria
+                    <textarea
+                      className="detail-control"
+                      rows={4}
+                      maxLength={10000}
+                      value={selectedIssue.acceptanceCriteria ?? ''}
+                      onChange={(e) =>
+                        setSelectedIssue((current) =>
+                          current
+                            ? {
+                                ...current,
+                                acceptanceCriteria: e.target.value || null
+                              }
+                            : current
+                        )
+                      }
+                      disabled={detailBusy || detailLoading}
+                      placeholder="Define the conditions that must be satisfied..."
+                    />
+                  </label>
+                </>
+              )}
+
+              <button
+                type="button"
+                className="primary-button"
+                onClick={handleSaveAgileDetails}
+                disabled={detailBusy || detailLoading}
+              >
+                {detailBusy ? 'Saving...' : 'Save Agile Details'}
+              </button>
             </div>
 
             {detailError && <div className="form-alert error" role="alert">{detailError}</div>}

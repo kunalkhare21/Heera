@@ -32,19 +32,25 @@ export type IssueStatus =
   | 'IN_REVIEW'
   | 'DONE';
 
+
 export type Issue = {
   id: number;
   projectId: number;
   issueKey: string;
   summary: string;
   description?: string | null;
-  issueType: 'TASK' | 'BUG' | 'STORY' | 'EPIC';
+  issueType: 'TASK' | 'BUG' | 'STORY' | 'EPIC' | 'SUB_TASK';
   status: IssueStatus;
   priority: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
   reporterId: number;
   assigneeId: number | null;
   createdAt: string | null;
   updatedAt: string | null;
+  epicId: number | null;
+  parentIssueId: number | null;
+  storyPoints: number | null;
+  acceptanceCriteria: string | null;
+  backlogRank: string | null;
 };
 
 export type WorkspaceMember = {
@@ -395,6 +401,11 @@ export const api = {
       issueType: Issue['issueType'];
       priority: Issue['priority'];
       assigneeId?: number;
+      epicId?: number | null;
+      parentIssueId?: number | null;
+      storyPoints?: number | null;
+      acceptanceCriteria?: string | null;
+      backlogRank?: string | null;
     }
   ) {
     return request<Issue>(
@@ -416,6 +427,11 @@ export const api = {
       issueType: Issue['issueType'];
       priority: Issue['priority'];
       assigneeId: number | null;
+      epicId: number | null;
+      parentIssueId: number | null;
+      storyPoints: number | null;
+      acceptanceCriteria: string | null;
+      backlogRank: string | null;
     }
   ) {
     return request<Issue>(
