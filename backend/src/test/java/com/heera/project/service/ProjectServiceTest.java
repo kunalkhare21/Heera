@@ -296,7 +296,26 @@ class ProjectServiceTest {
         verify(projectRepository, never())
                 .save(any(Project.class));
     }
+    @Test
+        void updateProjectRejectsProjectFromAnotherWorkspace() {
+        mockMembership("OWNER");
 
+        when(projectRepository.findByIdAndWorkspaceIdForUpdate(
+                projectId, workspaceId))
+                .thenReturn(Optional.empty());
+
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class,
+                () -> projectService.updateProject(
+                        workspaceId, projectId, userId,
+                        "Unauthorized Update", "NEW", "Description")
+        );
+
+        assertEquals(404, exception.getStatusCode().value());
+
+        verify(projectRepository, never())
+                .save(any(Project.class));
+        }
     @Test
     void updateProjectRejectsDuplicateProjectKey() {
         mockMembership("OWNER");
@@ -435,7 +454,29 @@ class ProjectServiceTest {
         verify(projectRepository, never())
                 .delete(any(Project.class));
     }
+    @Test
+        void deleteProjectRejectsProjectFromAnotherWorkspace() {
+        mockMembership("OWNER");
 
+        when(projectRepository.findByIdAndWorkspaceIdForUpdate(
+                projectId, workspaceId))
+                .thenReturn(Optional.empty());
+
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class,
+                () -> projectService.deleteProject(
+                        workspaceId, projectId, userId)
+        );
+
+        assertEquals(404, exception.getStatusCode().value());
+
+        verify(issueRepository, never())
+                .deleteAllByProjectId(any());
+
+        verify(projectRepository, never())
+                .delete(any(Project.class));
+        }
+        
     @Test
     void deleteProjectReturnsNotFoundWhenProjectDoesNotExist() {
         mockMembership("OWNER");

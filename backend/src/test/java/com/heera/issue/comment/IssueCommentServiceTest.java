@@ -28,6 +28,10 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -301,6 +305,61 @@ class IssueCommentServiceTest {
     }
 
     @Test
+        void cannotUpdateCommentBelongingToAnotherIssue() {
+        mockValidIssueAccess();
+
+        Long otherCommentId = 999L;
+
+        when(commentRepository.findByIdAndIssueId(otherCommentId, issueId))
+                .thenReturn(Optional.empty());
+
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class,
+                () -> service.updateComment(
+                        workspaceId,
+                        projectId,
+                        issueId,
+                        otherCommentId,
+                        userId,
+                        new CreateCommentRequest("Updated content")
+                )
+        );
+
+        assertEquals(HttpStatus.NOT_FOUND, exception.getStatusCode());
+
+        verify(commentRepository, never()).saveAndFlush(any());
+
+        verify(activityService, never()).recordActivity(
+                anyLong(), anyLong(), anyString(),
+                nullable(String.class), nullable(String.class),
+                nullable(String.class)
+        );
+        }
+    @Test
+        void cannotViewCommentsWhenProjectBelongsToAnotherWorkspace() {
+        when(workspaceRepository.existsById(workspaceId))
+                .thenReturn(true);
+
+        when(membershipRepository.existsByWorkspaceIdAndUserId(
+                workspaceId, userId))
+                .thenReturn(true);
+
+        when(projectRepository.findByIdAndWorkspaceId(
+                projectId, workspaceId))
+                .thenReturn(Optional.empty());
+
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class,
+                () -> service.getComments(
+                        workspaceId, projectId, issueId, userId)
+        );
+
+        assertEquals(HttpStatus.NOT_FOUND, exception.getStatusCode());
+
+        verify(commentRepository, never())
+                .findAllByIssueIdOrderByCreatedAtAsc(anyLong());
+        }
+    @Test
     void nonMemberCannotViewComments() {
         when(workspaceRepository.existsById(workspaceId))
                 .thenReturn(true);
@@ -321,7 +380,33 @@ class IssueCommentServiceTest {
         verify(commentRepository, never())
                 .findAllByIssueIdOrderByCreatedAtAsc(anyLong());
     }
+    @Test
+        void cannotViewCommentsWhenIssueBelongsToAnotherProject() {
+        when(workspaceRepository.existsById(workspaceId))
+                .thenReturn(true);
 
+        when(membershipRepository.existsByWorkspaceIdAndUserId(
+                workspaceId, userId))
+                .thenReturn(true);
+
+        when(projectRepository.findByIdAndWorkspaceId(
+                projectId, workspaceId))
+                .thenReturn(Optional.of(mock(Project.class)));
+
+        when(issueRepository.findByIdAndProjectId(issueId, projectId))
+                .thenReturn(Optional.empty());
+
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class,
+                () -> service.getComments(
+                        workspaceId, projectId, issueId, userId)
+        );
+
+        assertEquals(HttpStatus.NOT_FOUND, exception.getStatusCode());
+
+        verify(commentRepository, never())
+                .findAllByIssueIdOrderByCreatedAtAsc(anyLong());
+        }
     @Test
     void createCommentRejectsBlankContent() {
         mockValidIssueAccess();
