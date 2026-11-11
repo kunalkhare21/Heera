@@ -21,7 +21,8 @@ public record IssueResponse(
         Long parentIssueId,
         BigDecimal storyPoints,
         String acceptanceCriteria,
-        String backlogRank
+        String backlogRank,
+        Long sprintId
 ) {
 
     public IssueResponse(
@@ -51,6 +52,7 @@ public record IssueResponse(
                 assigneeId,
                 createdAt,
                 updatedAt,
+                null,
                 null,
                 null,
                 null,

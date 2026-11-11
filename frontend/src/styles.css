@@ -1243,3 +1243,411 @@ button:disabled{opacity:.6;cursor:not-allowed}
     flex-basis: auto;
   }
 }
+
+/* Advanced Sprint Reporting */
+.sprint-report-section {
+  margin-top: 24px;
+  padding: 22px;
+  background: #fff;
+  border: 1px solid #e8ebf1;
+  border-radius: 12px;
+}
+
+.sprint-report-section > .panel-heading {
+  margin-bottom: 20px;
+}
+
+.sprint-report-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 22px;
+}
+
+.sprint-report-warning {
+  padding: 15px 17px;
+  margin-bottom: 20px;
+  background: #fff8eb;
+  border: 1px solid #f5dfb5;
+  border-radius: 10px;
+  color: #895d12;
+}
+
+.sprint-report-warning strong {
+  display: block;
+  font-size: 12px;
+  margin-bottom: 5px;
+}
+
+.sprint-report-warning p {
+  font-size: 11px;
+  line-height: 1.6;
+  margin: 0;
+}
+
+.sprint-report-scope {
+  padding: 18px;
+  border: 1px solid #e8ebf1;
+  border-radius: 10px;
+  margin-bottom: 22px;
+}
+
+.sprint-report-scope h3,
+.sprint-report-list h3,
+.sprint-report-history h3 {
+  font-size: 13px;
+  margin: 0 0 14px;
+  color: #30394d;
+}
+
+.sprint-report-scope-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.sprint-report-scope-grid > div {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 13px;
+  background: #f8f9fc;
+  border-radius: 8px;
+}
+
+.sprint-report-scope-grid strong {
+  font-size: 22px;
+  color: #30394d;
+}
+
+.sprint-report-scope-grid span {
+  font-size: 10px;
+  color: #8991a2;
+}
+
+.sprint-report-lists {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin-bottom: 22px;
+}
+
+.sprint-report-list,
+.sprint-report-history {
+  min-width: 0;
+  padding: 17px;
+  border: 1px solid #e8ebf1;
+  border-radius: 10px;
+}
+
+.sprint-report-list .scrum-issue-card {
+  margin-top: 9px;
+}
+
+.sprint-report-history {
+  margin-bottom: 18px;
+}
+
+.sprint-report-event {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 15px;
+  padding: 13px 0;
+  border-top: 1px solid #f0f2f6;
+}
+
+.sprint-report-event > div {
+  min-width: 0;
+}
+
+.sprint-report-event strong {
+  display: block;
+  font-size: 11px;
+  color: #5145df;
+  text-transform: capitalize;
+}
+
+.sprint-report-event p {
+  margin: 5px 0;
+  font-size: 11px;
+  color: #3e475b;
+  overflow-wrap: anywhere;
+}
+
+.sprint-report-event > span {
+  flex-shrink: 0;
+  font-size: 10px;
+  text-align: right;
+}
+
+@media (max-width: 1050px) {
+  .sprint-report-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 680px) {
+  .sprint-report-section {
+    padding: 15px;
+  }
+
+  .sprint-report-lists {
+    grid-template-columns: 1fr;
+  }
+
+  .sprint-report-scope-grid {
+    gap: 8px;
+  }
+
+  .sprint-report-scope-grid > div {
+    padding: 10px;
+  }
+
+  .sprint-report-event {
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .sprint-report-event > span {
+    text-align: left;
+  }
+}
+
+/* Sprint Progress Visualization */
+.sprint-report-progress {
+  padding: 20px;
+  margin-bottom: 22px;
+  border: 1px solid #e8ebf1;
+  border-radius: 10px;
+  background: #fff;
+}
+
+.sprint-report-progress-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 15px;
+  margin-bottom: 18px;
+}
+
+.sprint-report-progress-heading h3 {
+  margin: 0 0 5px;
+  font-size: 13px;
+  color: #30394d;
+}
+
+.sprint-report-progress-heading p {
+  margin: 0;
+  font-size: 11px;
+}
+
+.sprint-report-progress-heading > strong {
+  font-size: 24px;
+  color: #5145df;
+}
+
+.sprint-report-progress-track {
+  height: 12px;
+  width: 100%;
+  overflow: hidden;
+  border-radius: 20px;
+  background: #edf0f5;
+}
+
+.sprint-report-progress-fill {
+  height: 100%;
+  border-radius: inherit;
+  background: #5145df;
+  transition: width 0.35s ease;
+}
+
+.sprint-report-progress-details {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 12px;
+  color: #737d90;
+  font-size: 11px;
+}
+
+@media (max-width: 600px) {
+  .sprint-report-progress {
+    padding: 15px;
+  }
+
+  .sprint-report-progress-heading > strong {
+    font-size: 20px;
+  }
+}
+
+/* Sprint Burndown and Burnup Charts */
+.sprint-trend-section {
+  margin: 24px 0;
+}
+
+.sprint-trend-section-heading {
+  margin-bottom: 16px;
+}
+
+.sprint-trend-section-heading h3,
+.sprint-trend-card h4,
+.sprint-trend-empty h3 {
+  margin: 0 0 6px;
+}
+
+.sprint-trend-section-heading p,
+.sprint-trend-card p {
+  margin: 0;
+  font-size: 13px;
+}
+
+.sprint-trend-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.sprint-trend-card,
+.sprint-trend-empty {
+  min-width: 0;
+  padding: 18px;
+  border: 1px solid var(--border-color, #e2e8f0);
+  border-radius: 14px;
+  background: var(--surface-color, #ffffff);
+}
+
+.sprint-trend-heading {
+  margin-bottom: 12px;
+}
+
+.sprint-trend-chart {
+  width: 100%;
+  overflow: hidden;
+}
+
+.sprint-trend-chart svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.sprint-chart-grid {
+  stroke: var(--border-color, #e2e8f0);
+  stroke-width: 1;
+  stroke-dasharray: 4 4;
+}
+
+.sprint-chart-axis-label {
+  fill: var(--muted-color, #64748b);
+  font-size: 11px;
+}
+
+.sprint-chart-line {
+  fill: none;
+  stroke-width: 2.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.sprint-chart-line.sprint-chart-actual {
+  stroke: #2563eb;
+}
+
+.sprint-chart-line.sprint-chart-ideal {
+  stroke: #94a3b8;
+  stroke-dasharray: 6 5;
+}
+
+.sprint-chart-line.sprint-chart-completed {
+  stroke: #16a34a;
+}
+
+.sprint-chart-line.sprint-chart-scope {
+  stroke: #7c3aed;
+}
+
+.sprint-chart-point {
+  stroke: var(--surface-color, #ffffff);
+  stroke-width: 1.5;
+}
+
+.sprint-chart-point.sprint-chart-actual {
+  fill: #2563eb;
+}
+
+.sprint-chart-point.sprint-chart-ideal {
+  fill: #94a3b8;
+}
+
+.sprint-chart-point.sprint-chart-completed {
+  fill: #16a34a;
+}
+
+.sprint-chart-point.sprint-chart-scope {
+  fill: #7c3aed;
+}
+
+.sprint-trend-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-top: 12px;
+}
+
+.sprint-trend-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--muted-color, #64748b);
+  font-size: 12px;
+}
+
+.sprint-trend-legend i {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+
+.sprint-trend-legend i.sprint-chart-actual {
+  background: #2563eb;
+}
+
+.sprint-trend-legend i.sprint-chart-ideal {
+  background: #94a3b8;
+}
+
+.sprint-trend-legend i.sprint-chart-completed {
+  background: #16a34a;
+}
+
+.sprint-trend-legend i.sprint-chart-scope {
+  background: #7c3aed;
+}
+
+.sprint-trend-empty {
+  margin: 24px 0;
+}
+
+.sprint-trend-empty p {
+  margin: 8px 0 0;
+}
+
+@media (max-width: 900px) {
+  .sprint-trend-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 520px) {
+  .sprint-trend-card,
+  .sprint-trend-empty {
+    padding: 12px;
+  }
+
+  .sprint-trend-legend {
+    gap: 9px;
+  }
+}

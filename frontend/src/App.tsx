@@ -1,7 +1,7 @@
-
+﻿
 import { useEffect, useState, type FormEvent } from 'react';
 import {
-  Activity, ArrowRight, Bell, CheckCircle2, ChevronDown, FolderKanban,
+  Activity, ArrowRight, Bell, CheckCircle2, ChevronDown, FolderKanban, KanbanSquare,
   LayoutDashboard, ListTodo, LogOut, Plus, RefreshCw, Search, Settings,
   ShieldCheck, Users, X, Bug, Zap, MessageSquare, Clock, Pencil, Trash2
 } from 'lucide-react';
@@ -9,8 +9,9 @@ import {
   api, clearSession, getStoredUser, getStoredWorkspace, getToken,
   saveLogin, saveRegistration, type AuthUser, type Issue, type Project,
   type RegisterResponse, type IssueComment, type IssueActivity,
-  type WorkspaceMember, type IssueStatus, type WorkspaceInvitation, type WorkspaceRole, type WorkspaceAdminPermissions
+  type WorkspaceMember, type IssueStatus, type WorkspaceInvitation, type WorkspaceRole, type WorkspaceAdminPermissions, type Sprint, type SprintReport
 } from './services/api';
+import SprintTrendCharts from './components/SprintTrendCharts';
 
 type AuthMode = 'login' | 'register';
 
@@ -66,7 +67,7 @@ function App() {
   const [detailError, setDetailError] = useState('');
 
   // Teams page state - kept separate from issue-detail members
-  const [activeView, setActiveView] = useState<'overview' | 'projects' | 'issues' | 'teams' | 'settings'>('overview');
+  const [activeView, setActiveView] = useState<'overview' | 'projects' | 'issues' | 'scrum' | 'teams' | 'settings'>('overview');
   const [teamMembers, setTeamMembers] = useState<WorkspaceMember[]>([]);
   const [teamInvitations, setTeamInvitations] = useState<WorkspaceInvitation[]>([]);
   const [teamPermissions, setTeamPermissions] = useState<WorkspaceAdminPermissions | null>(null);
@@ -75,6 +76,23 @@ function App() {
   const [teamError, setTeamError] = useState('');
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteRole, setInviteRole] = useState<WorkspaceRole>('MEMBER');
+  // Scrum backlog and sprint state
+  const [scrumSprints, setScrumSprints] = useState<Sprint[]>([]);
+  const [backlogIssues, setBacklogIssues] = useState<Issue[]>([]);
+  const [sprintIssues, setSprintIssues] = useState<Issue[]>([]);
+  const [selectedSprintId, setSelectedSprintId] = useState<number | null>(null);
+  const [sprintReport, setSprintReport] = useState<SprintReport | null>(null);
+  const [reportLoading, setReportLoading] = useState(false);
+  const [reportError, setReportError] = useState('');
+  const [scrumLoading, setScrumLoading] = useState(false);
+  const [scrumBusy, setScrumBusy] = useState(false);
+  const [scrumError, setScrumError] = useState('');
+  const [showSprintForm, setShowSprintForm] = useState(false);
+  const [editingSprintId, setEditingSprintId] = useState<number | null>(null);
+  const [sprintName, setSprintName] = useState('');
+  const [sprintGoal, setSprintGoal] = useState('');
+  const [sprintStartDate, setSprintStartDate] = useState('');
+  const [sprintEndDate, setSprintEndDate] = useState('');
   const workspaceId = workspace?.workspaceId;
 
   useEffect(() => {
@@ -124,9 +142,127 @@ function App() {
   }, [workspaceId, selectedProjectId]);
 
   useEffect(() => {
+    if (!user || !workspaceId || !selectedProjectId || activeView !== 'scrum') {
+      return;
+    }
+
+    let cancelled = false;
+
+    async function loadScrumData() {
+      setScrumLoading(true);
+      setScrumError('');
+
+      try {
+        const [sprintItems, backlogItems] = await Promise.all([
+          api.listSprints(workspaceId!, selectedProjectId!),
+          api.getBacklog(workspaceId!, selectedProjectId!)
+        ]);
+
+        if (cancelled) return;
+
+        setScrumSprints(sprintItems);
+        setBacklogIssues(backlogItems);
+
+        const currentSprintId = selectedSprintId &&
+          sprintItems.some((sprint) => sprint.id === selectedSprintId)
+          ? selectedSprintId
+          : sprintItems.find((sprint) => sprint.status === 'ACTIVE')?.id
+            ?? sprintItems.find((sprint) => sprint.status === 'FUTURE')?.id
+            ?? null;
+
+        setSelectedSprintId(currentSprintId);
+
+        if (currentSprintId !== null) {
+          const sprintItemsForBoard = await api.getSprintIssues(
+            workspaceId!,
+            selectedProjectId!,
+            currentSprintId
+          );
+
+          if (!cancelled) setSprintIssues(sprintItemsForBoard);
+        } else {
+          setSprintIssues([]);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setScrumError(
+            err instanceof Error ? err.message : 'Could not load Scrum data.'
+          );
+        }
+      } finally {
+        if (!cancelled) setScrumLoading(false);
+      }
+    }
+
+    loadScrumData();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [user, workspaceId, selectedProjectId, activeView, selectedSprintId]);
+
+  useEffect(() => {
+    if (
+      !user ||
+      !workspaceId ||
+      !selectedProjectId ||
+      activeView !== 'scrum' ||
+      selectedSprintId === null
+    ) {
+      setSprintReport(null);
+      setReportError('');
+      return;
+    }
+
+    const currentWorkspaceId = workspaceId;
+    const currentProjectId = selectedProjectId;
+    const currentSprintId = selectedSprintId;
+    let cancelled = false;
+
+    async function loadSprintReport() {
+      setReportLoading(true);
+      setReportError('');
+      setSprintReport(null);
+
+      try {
+        const report = await api.getSprintReport(
+          currentWorkspaceId,
+          currentProjectId,
+          currentSprintId
+        );
+
+        if (!cancelled) {
+          setSprintReport(report);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setSprintReport(null);
+          setReportError(
+            err instanceof Error
+              ? err.message
+              : 'Could not load the sprint report.'
+          );
+        }
+      } finally {
+        if (!cancelled) {
+          setReportLoading(false);
+        }
+      }
+    }
+
+    loadSprintReport();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [user, workspaceId, selectedProjectId, activeView, selectedSprintId]);
+
+  useEffect(() => {
     if (!user || !workspaceId || activeView !== 'teams') return;
 
     const currentWorkspaceId = workspaceId;
+    const currentProjectId = selectedProjectId;
+    const currentSprintId = selectedSprintId;
     let cancelled = false;
 
     async function loadTeamsData() {
@@ -179,6 +315,197 @@ function App() {
       cancelled = true;
     };
   }, [user, workspaceId, activeView, workspace?.role]);
+  async function refreshScrumData(preferredSprintId: number | null = selectedSprintId) {
+    if (!workspaceId || !selectedProjectId) return;
+
+    const [sprintItems, backlogItems] = await Promise.all([
+      api.listSprints(workspaceId, selectedProjectId),
+      api.getBacklog(workspaceId, selectedProjectId)
+    ]);
+
+    setScrumSprints(sprintItems);
+    setBacklogIssues(backlogItems);
+
+    const nextSprintId = preferredSprintId &&
+      sprintItems.some((sprint) => sprint.id === preferredSprintId)
+      ? preferredSprintId
+      : sprintItems.find((sprint) => sprint.status === 'ACTIVE')?.id
+        ?? sprintItems.find((sprint) => sprint.status === 'FUTURE')?.id
+        ?? null;
+
+    setSelectedSprintId(nextSprintId);
+
+    if (nextSprintId !== null) {
+      const items = await api.getSprintIssues(
+        workspaceId,
+        selectedProjectId,
+        nextSprintId
+      );
+      setSprintIssues(items);
+    } else {
+      setSprintIssues([]);
+    }
+  }
+
+  function resetSprintForm() {
+    setShowSprintForm(false);
+    setEditingSprintId(null);
+    setSprintName('');
+    setSprintGoal('');
+    setSprintStartDate('');
+    setSprintEndDate('');
+  }
+
+  function editSprint(sprint: Sprint) {
+    setEditingSprintId(sprint.id);
+    setSprintName(sprint.name);
+    setSprintGoal(sprint.goal ?? '');
+    setSprintStartDate(sprint.startDate ?? '');
+    setSprintEndDate(sprint.endDate ?? '');
+    setShowSprintForm(true);
+    setScrumError('');
+  }
+
+  async function handleSaveSprint(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!workspaceId || !selectedProjectId) return;
+
+    setScrumBusy(true);
+    setScrumError('');
+
+    try {
+      const data = {
+        name: sprintName.trim(),
+        goal: sprintGoal.trim() || null,
+        startDate: sprintStartDate || null,
+        endDate: sprintEndDate || null
+      };
+
+      let savedSprint: Sprint;
+
+      if (editingSprintId !== null) {
+        savedSprint = await api.updateSprint(
+          workspaceId,
+          selectedProjectId,
+          editingSprintId,
+          data
+        );
+      } else {
+        savedSprint = await api.createSprint(
+          workspaceId,
+          selectedProjectId,
+          data
+        );
+      }
+
+      resetSprintForm();
+      await refreshScrumData(savedSprint.id);
+    } catch (err) {
+      setScrumError(err instanceof Error ? err.message : 'Could not save sprint.');
+    } finally {
+      setScrumBusy(false);
+    }
+  }
+
+  async function handleStartSprint(sprintId: number) {
+    if (!workspaceId || !selectedProjectId) return;
+
+    setScrumBusy(true);
+    setScrumError('');
+
+    try {
+      await api.startSprint(workspaceId, selectedProjectId, sprintId);
+      await refreshScrumData(sprintId);
+    } catch (err) {
+      setScrumError(err instanceof Error ? err.message : 'Could not start sprint.');
+    } finally {
+      setScrumBusy(false);
+    }
+  }
+
+  async function handleCompleteSprint(sprintId: number) {
+    if (!workspaceId || !selectedProjectId) return;
+
+    if (!window.confirm('Complete this sprint? Unfinished issues will remain available for backlog planning.')) {
+      return;
+    }
+
+    setScrumBusy(true);
+    setScrumError('');
+
+    try {
+      await api.completeSprint(workspaceId, selectedProjectId, sprintId);
+      await refreshScrumData(sprintId);
+    } catch (err) {
+      setScrumError(err instanceof Error ? err.message : 'Could not complete sprint.');
+    } finally {
+      setScrumBusy(false);
+    }
+  }
+
+  async function handleDeleteSprint(sprintId: number) {
+    if (!workspaceId || !selectedProjectId) return;
+
+    if (!window.confirm('Delete this future sprint? Its issues will return to the backlog.')) {
+      return;
+    }
+
+    setScrumBusy(true);
+    setScrumError('');
+
+    try {
+      await api.deleteSprint(workspaceId, selectedProjectId, sprintId);
+      await refreshScrumData(
+        selectedSprintId === sprintId ? null : selectedSprintId
+      );
+    } catch (err) {
+      setScrumError(err instanceof Error ? err.message : 'Could not delete sprint.');
+    } finally {
+      setScrumBusy(false);
+    }
+  }
+
+  async function handleAddIssueToSprint(issueId: number) {
+    if (!workspaceId || !selectedProjectId || !selectedSprintId) return;
+
+    setScrumBusy(true);
+    setScrumError('');
+
+    try {
+      await api.addIssueToSprint(
+        workspaceId,
+        selectedProjectId,
+        selectedSprintId,
+        issueId
+      );
+      await refreshScrumData(selectedSprintId);
+    } catch (err) {
+      setScrumError(err instanceof Error ? err.message : 'Could not add issue to sprint.');
+    } finally {
+      setScrumBusy(false);
+    }
+  }
+
+  async function handleRemoveIssueFromSprint(issueId: number) {
+    if (!workspaceId || !selectedProjectId || !selectedSprintId) return;
+
+    setScrumBusy(true);
+    setScrumError('');
+
+    try {
+      await api.removeIssueFromSprint(
+        workspaceId,
+        selectedProjectId,
+        selectedSprintId,
+        issueId
+      );
+      await refreshScrumData(selectedSprintId);
+    } catch (err) {
+      setScrumError(err instanceof Error ? err.message : 'Could not move issue to backlog.');
+    } finally {
+      setScrumBusy(false);
+    }
+  }
   async function handleSendInvitation(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!workspaceId) return;
@@ -395,7 +722,8 @@ function App() {
           parentIssueId: selectedIssue.parentIssueId,
           storyPoints: selectedIssue.storyPoints,
           acceptanceCriteria: selectedIssue.acceptanceCriteria,
-          backlogRank: selectedIssue.backlogRank
+          backlogRank: selectedIssue.backlogRank,
+          sprintId: selectedIssue.sprintId
         }
       );
 
@@ -468,7 +796,8 @@ function App() {
           parentIssueId: selectedIssue.parentIssueId,
           storyPoints: selectedIssue.storyPoints,
           acceptanceCriteria: selectedIssue.acceptanceCriteria,
-          backlogRank: selectedIssue.backlogRank
+          backlogRank: selectedIssue.backlogRank,
+          sprintId: selectedIssue.sprintId
         }
       );
 
@@ -890,7 +1219,7 @@ function App() {
           </section>
         </div>
 
-        <footer className="auth-footer">Heera · A clearer way to move work forward <span>Built for teams</span></footer>
+        <footer className="auth-footer">Heera Â· A clearer way to move work forward <span>Built for teams</span></footer>
       </div>
     );
   }
@@ -930,6 +1259,7 @@ function App() {
         <nav>
           <button className={`nav-item ${activeView === 'overview' ? 'active' : ''}`} onClick={() => setActiveView('overview')}><LayoutDashboard size={18}/><span>Overview</span></button>
           <button className={`nav-item ${activeView === 'issues' ? 'active' : ''}`} onClick={() => setActiveView('issues')}><ListTodo size={18}/><span>Issues</span></button>
+          <button className={`nav-item ${activeView === 'scrum' ? 'active' : ''}`} onClick={() => setActiveView('scrum')}><KanbanSquare size={18}/><span>Scrum board</span></button>
           <button className={`nav-item ${activeView === 'projects' ? 'active' : ''}`} onClick={() => setActiveView('projects')}><FolderKanban size={18}/><span>Projects</span></button>
           <button className={`nav-item ${activeView === 'teams' ? 'active' : ''}`} onClick={() => setActiveView('teams')}><Users size={18}/><span>Teams</span></button>
         </nav>
@@ -1072,6 +1402,464 @@ function App() {
                           })
                         )}
                       </div>
+                    </>
+                  )}
+                </section>
+              ) : activeView === 'scrum' ? (
+                <section className="panel data-panel">
+                  <div className="panel-heading">
+                    <div>
+                      <h2><KanbanSquare size={20}/> Scrum board</h2>
+                      <p className="muted">Manage your project backlog and sprints.</p>
+                    </div>
+                    <button
+                      className="primary-button"
+                      type="button"
+                      disabled={!selectedProjectId || scrumBusy}
+                      onClick={() => {
+                        setEditingSprintId(null);
+                        setSprintName('');
+                        setSprintGoal('');
+                        setSprintStartDate('');
+                        setSprintEndDate('');
+                        setScrumError('');
+                        setShowSprintForm(true);
+                      }}
+                    >
+                      <Plus size={15}/> Create sprint
+                    </button>
+                  </div>
+
+                  {scrumError && <p className="error-text">{scrumError}</p>}
+
+                  {!selectedProjectId ? (
+                    <div className="empty-state">
+                      <FolderKanban size={25}/>
+                      <strong>Select a project first</strong>
+                    </div>
+                  ) : scrumLoading ? (
+                    <div className="empty-state">
+                      <RefreshCw className="spin" size={20}/>
+                      <p>Loading Scrum data...</p>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="scrum-toolbar">
+                        <label>
+                          <strong>Selected sprint</strong>
+                          <select
+                            value={selectedSprintId ?? ''}
+                            onChange={(event) => setSelectedSprintId(
+                              event.target.value ? Number(event.target.value) : null
+                            )}
+                          >
+                            <option value="">Select a sprint</option>
+                            {scrumSprints.map((sprint) => (
+                              <option key={sprint.id} value={sprint.id}>
+                                {sprint.name} ({sprint.status})
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      </div>
+
+                      {showSprintForm && (
+                        <form className="team-invite-form" onSubmit={handleSaveSprint}>
+                          <h3>{editingSprintId !== null ? 'Edit sprint' : 'Create sprint'}</h3>
+                          <input
+                            value={sprintName}
+                            onChange={(event) => setSprintName(event.target.value)}
+                            placeholder="Sprint name"
+                            maxLength={120}
+                            required
+                          />
+                          <textarea
+                            value={sprintGoal}
+                            onChange={(event) => setSprintGoal(event.target.value)}
+                            placeholder="Sprint goal"
+                            rows={3}
+                          />
+                          <label>Start date
+                            <input
+                              type="date"
+                              value={sprintStartDate}
+                              onChange={(event) => setSprintStartDate(event.target.value)}
+                            />
+                          </label>
+                          <label>End date
+                            <input
+                              type="date"
+                              value={sprintEndDate}
+                              onChange={(event) => setSprintEndDate(event.target.value)}
+                            />
+                          </label>
+                          <button className="primary-button" type="submit" disabled={scrumBusy}>
+                            Save sprint
+                          </button>
+                          <button className="secondary-button" type="button" onClick={resetSprintForm}>
+                            Cancel
+                          </button>
+                        </form>
+                      )}
+
+                      <h3>Sprints</h3>
+                      {scrumSprints.length === 0 ? (
+                        <div className="empty-state">
+                          <Clock size={24}/>
+                          <strong>No sprints created yet</strong>
+                          <p>Create a sprint to begin planning.</p>
+                        </div>
+                      ) : (
+                        <div className="scrum-sprint-list">
+                          {scrumSprints.map((sprint) => (
+                            <div className="scrum-sprint-card" key={sprint.id}>
+                              <div>
+                                <button
+                                  className="text-button"
+                                  type="button"
+                                  onClick={() => setSelectedSprintId(sprint.id)}
+                                >
+                                  <strong>{sprint.name}</strong>
+                                </button>
+                                <span className="muted"> {sprint.status}</span>
+                                <p className="muted">{sprint.goal || 'No sprint goal'}</p>
+                                <p className="muted">
+                                  {sprint.startDate || 'No start date'} â€“ {sprint.endDate || 'No end date'}
+                                </p>
+                                <p className="muted">
+                                  {sprint.totalIssueCount} issues Â· {sprint.completedIssueCount} completed
+                                </p>
+                              </div>
+                              <div className="scrum-sprint-actions">
+                                {sprint.status === 'FUTURE' && (
+                                  <>
+                                    <button className="secondary-button" type="button"
+                                      disabled={scrumBusy} onClick={() => editSprint(sprint)}>
+                                      <Pencil size={13}/> Edit
+                                    </button>
+                                    <button className="primary-button" type="button"
+                                      disabled={scrumBusy} onClick={() => handleStartSprint(sprint.id)}>
+                                      Start
+                                    </button>
+                                    <button className="text-button" type="button"
+                                      disabled={scrumBusy} onClick={() => handleDeleteSprint(sprint.id)}>
+                                      <Trash2 size={13}/> Delete
+                                    </button>
+                                  </>
+                                )}
+                                {sprint.status === 'ACTIVE' && (
+                                  <button className="primary-button" type="button"
+                                    disabled={scrumBusy} onClick={() => handleCompleteSprint(sprint.id)}>
+                                    <CheckCircle2 size={14}/> Complete sprint
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      <div className="scrum-columns">
+                        <section className="scrum-column">
+                          <h3>Sprint work ({sprintIssues.length})</h3>
+                          {selectedSprintId === null ? (
+                            <p className="muted">Select a sprint to view its issues.</p>
+                          ) : sprintIssues.length === 0 ? (
+                            <p className="muted">No issues assigned to this sprint.</p>
+                          ) : (
+                            sprintIssues.map((issue) => (
+                              <div className="scrum-issue-card" key={issue.id}>
+                                <div>
+                                  <strong>{issue.issueKey}</strong>
+                                  <p>{issue.summary}</p>
+                                  <span className="muted">
+                                    {issue.issueType} Â· {issue.status} Â· {issue.priority}
+                                    {issue.storyPoints !== null ? ` Â· ${issue.storyPoints} points` : ''}
+                                  </span>
+                                </div>
+                                <button className="text-button" type="button"
+                                  disabled={scrumBusy || scrumSprints.find((s) => s.id === selectedSprintId)?.status === 'COMPLETED'}
+                                  onClick={() => handleRemoveIssueFromSprint(issue.id)}>
+                                  <ArrowRight size={14}/> Backlog
+                                </button>
+                              </div>
+                            ))
+                          )}
+                        </section>
+
+                        <section className="scrum-column">
+                          <h3>Backlog ({backlogIssues.length})</h3>
+                          {backlogIssues.length === 0 ? (
+                            <p className="muted">No unassigned backlog issues.</p>
+                          ) : (
+                            backlogIssues.map((issue) => (
+                              <div className="scrum-issue-card" key={issue.id}>
+                                <div>
+                                  <strong>{issue.issueKey}</strong>
+                                  <p>{issue.summary}</p>
+                                  <span className="muted">
+                                    {issue.issueType} Â· {issue.status} Â· {issue.priority}
+                                    {issue.storyPoints !== null ? ` Â· ${issue.storyPoints} points` : ''}
+                                  </span>
+                                </div>
+                                <button className="text-button" type="button"
+                                  disabled={
+                                    scrumBusy ||
+                                    selectedSprintId === null ||
+                                    scrumSprints.find((s) => s.id === selectedSprintId)?.status === 'COMPLETED'
+                                  }
+                                  onClick={() => handleAddIssueToSprint(issue.id)}>
+                                  <Plus size={14}/> Add
+                                </button>
+                              </div>
+                            ))
+                          )}
+                        </section>
+                      </div>
+
+                      <section className="sprint-report-section">
+                        <div className="panel-heading">
+                          <div>
+                            <h2>Sprint report</h2>
+                            <p className="muted">
+                              Delivery performance, commitment tracking and sprint scope history.
+                            </p>
+                          </div>
+                        </div>
+
+                        {selectedSprintId === null ? (
+                          <p className="muted">Select a sprint to view its report.</p>
+                        ) : reportLoading ? (
+                          <div className="empty-state">
+                            <RefreshCw size={20} className="spin"/>
+                            <p>Loading sprint report...</p>
+                          </div>
+                        ) : reportError ? (
+                          <div className="error-message">{reportError}</div>
+                        ) : sprintReport ? (
+                          <>
+                            {!sprintReport.committedBaselineAvailable && (
+                              <div className="sprint-report-warning">
+                                <strong>Historical baseline unavailable</strong>
+                                <p>
+                                  This sprint does not have a recorded commitment snapshot.
+                                  Its original committed scope and completion percentage cannot
+                                  be reconstructed accurately.
+                                </p>
+                              </div>
+                            )}
+
+                            <div className="sprint-report-metrics">
+                              <div className="stat-card">
+                                <div className="stat-top"><span>Committed issues</span></div>
+                                <div className="stat-number">{sprintReport.committedIssueCount}</div>
+                                <div className="stat-foot">
+                                  {sprintReport.committedStoryPoints} story points
+                                </div>
+                              </div>
+
+                              <div className="stat-card">
+                                <div className="stat-top"><span>Completed issues</span></div>
+                                <div className="stat-number">{sprintReport.completedIssueCount}</div>
+                                <div className="stat-foot">
+                                  {sprintReport.completedStoryPoints} story points
+                                </div>
+                              </div>
+
+                              <div className="stat-card">
+                                <div className="stat-top"><span>Completion</span></div>
+                                <div className="stat-number">
+                                  {sprintReport.completionPercentage === null
+                                    ? 'N/A'
+                                    : `${sprintReport.completionPercentage.toFixed(1)}%`}
+                                </div>
+                                <div className="stat-foot">Against recorded commitment</div>
+                              </div>
+
+                              <div className="stat-card">
+                                <div className="stat-top"><span>Carried over</span></div>
+                                <div className="stat-number">{sprintReport.carriedOverIssueCount}</div>
+                                <div className="stat-foot">
+                                  {sprintReport.carriedOverStoryPoints} story points
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="sprint-report-progress">
+                              <div className="sprint-report-progress-heading">
+                                <div>
+                                  <h3>Sprint progress</h3>
+                                  <p className="muted">
+                                    Completed work against the original sprint commitment.
+                                  </p>
+                                </div>
+                                <strong>
+                                  {sprintReport.completionPercentage === null
+                                    ? 'N/A'
+                                    : `${sprintReport.completionPercentage.toFixed(1)}%`}
+                                </strong>
+                              </div>
+
+                              {sprintReport.committedBaselineAvailable ? (
+                                <>
+                                  <div className="sprint-report-progress-track">
+                                    <div
+                                      className="sprint-report-progress-fill"
+                                      style={{
+                                        width: `${Math.max(
+                                          0,
+                                          Math.min(
+                                            100,
+                                            sprintReport.completionPercentage ?? 0
+                                          )
+                                        )}%`
+                                      }}
+                                    />
+                                  </div>
+
+                                  <div className="sprint-report-progress-details">
+                                    <span>
+                                      {sprintReport.completedStoryPoints} of{' '}
+                                      {sprintReport.committedStoryPoints} story points completed
+                                    </span>
+                                    <span>
+                                      {Math.max(
+                                        0,
+                                        sprintReport.committedIssueCount -
+                                          sprintReport.completedIssueCount
+                                      )} remaining committed issues
+                                    </span>
+                                  </div>
+                                </>
+                              ) : (
+                                <p className="muted">
+                                  Progress cannot be calculated because the original
+                                  commitment baseline was not recorded.
+                                </p>
+                              )}
+                            </div>
+
+                            <SprintTrendCharts
+                              progress={sprintReport.dailyProgress ?? []}
+                            />
+
+                            <div className="sprint-report-scope">
+                              <h3>Scope changes</h3>
+                              <div className="sprint-report-scope-grid">
+                                <div>
+                                  <strong>{sprintReport.addedIssueCount}</strong>
+                                  <span>Added</span>
+                                </div>
+                                <div>
+                                  <strong>{sprintReport.removedIssueCount}</strong>
+                                  <span>Removed</span>
+                                </div>
+                                <div>
+                                  <strong>{sprintReport.movedOutIssueCount}</strong>
+                                  <span>Moved out</span>
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="sprint-report-lists">
+                              <section className="sprint-report-list">
+                                <h3>Committed scope ({sprintReport.committedIssues.length})</h3>
+                                {sprintReport.committedIssues.length === 0 ? (
+                                  <p className="muted">No committed baseline issues recorded.</p>
+                                ) : (
+                                  sprintReport.committedIssues.map((issue, index) => (
+                                    <div className="scrum-issue-card" key={`${issue.issueKey}-${index}`}>
+                                      <div>
+                                        <strong>{issue.issueKey}</strong>
+                                        <p>{issue.summary}</p>
+                                        <span className="muted">
+                                          {issue.issueType} Â· {issue.status} Â· {issue.priority}
+                                          {issue.storyPoints !== null
+                                            ? ` Â· ${issue.storyPoints} points`
+                                            : ''}
+                                        </span>
+                                      </div>
+                                    </div>
+                                  ))
+                                )}
+                              </section>
+
+                              <section className="sprint-report-list">
+                                <h3>Completed scope ({sprintReport.completedIssues.length})</h3>
+                                {sprintReport.completedIssues.length === 0 ? (
+                                  <p className="muted">No completed snapshot issues recorded.</p>
+                                ) : (
+                                  sprintReport.completedIssues.map((issue, index) => (
+                                    <div className="scrum-issue-card" key={`${issue.issueKey}-${index}`}>
+                                      <div>
+                                        <strong>{issue.issueKey}</strong>
+                                        <p>{issue.summary}</p>
+                                        <span className="muted">
+                                          {issue.issueType} Â· {issue.status}
+                                          {issue.storyPoints !== null
+                                            ? ` Â· ${issue.storyPoints} points`
+                                            : ''}
+                                        </span>
+                                      </div>
+                                    </div>
+                                  ))
+                                )}
+                              </section>
+                            </div>
+
+                            <div className="sprint-report-history">
+                              <h3>Scope change history ({sprintReport.scopeChanges.length})</h3>
+                              {sprintReport.scopeChanges.length === 0 ? (
+                                <p className="muted">No recorded scope changes.</p>
+                              ) : (
+                                sprintReport.scopeChanges.map((event) => (
+                                  <div className="sprint-report-event" key={event.id}>
+                                    <div>
+                                      <strong>{event.eventType.replaceAll('_', ' ')}</strong>
+                                      <p>{event.issueKey} â€” {event.summary}</p>
+                                      <span className="muted">
+                                        {event.issueStatus}
+                                        {event.storyPoints !== null
+                                          ? ` Â· ${event.storyPoints} points`
+                                          : ''}
+                                      </span>
+                                    </div>
+                                    <span className="muted">
+                                      {new Date(event.eventAt).toLocaleString()}
+                                    </span>
+                                  </div>
+                                ))
+                              )}
+                            </div>
+
+                            <div className="sprint-report-history">
+                              <h3>Carried-over issues ({sprintReport.carriedOverIssues.length})</h3>
+                              {sprintReport.carriedOverIssues.length === 0 ? (
+                                <p className="muted">No carried-over issues recorded.</p>
+                              ) : (
+                                sprintReport.carriedOverIssues.map((event) => (
+                                  <div className="sprint-report-event" key={event.id}>
+                                    <div>
+                                      <strong>{event.issueKey} â€” {event.summary}</strong>
+                                      <p className="muted">
+                                        {event.issueStatus}
+                                        {event.storyPoints !== null
+                                          ? ` Â· ${event.storyPoints} points`
+                                          : ''}
+                                      </p>
+                                    </div>
+                                    <span className="muted">
+                                      {new Date(event.eventAt).toLocaleString()}
+                                    </span>
+                                  </div>
+                                ))
+                              )}
+                            </div>
+                          </>
+                        ) : (
+                          <p className="muted">No sprint report available.</p>
+                        )}
+                      </section>
                     </>
                   )}
                 </section>
@@ -1268,7 +2056,7 @@ function App() {
             </>
           )}
 
-          <footer className="page-footer">Heera · Work management, built step by step <span>Issue management milestone</span></footer>
+          <footer className="page-footer">Heera Â· Work management, built step by step <span>Issue management milestone</span></footer>
         </section>
       </main>
 
@@ -1348,7 +2136,7 @@ function App() {
                       )
                       .map((item) => (
                         <option key={item.id} value={item.id}>
-                          {item.issueKey} — {item.summary}
+                          {item.issueKey} â€” {item.summary}
                         </option>
                       ))}
                   </select>
@@ -1370,7 +2158,7 @@ function App() {
                       )
                       .map((item) => (
                         <option key={item.id} value={item.id}>
-                          {item.issueKey} — {item.summary}
+                          {item.issueKey} â€” {item.summary}
                         </option>
                       ))}
                   </select>
@@ -1426,7 +2214,7 @@ function App() {
           <section className="modal-card issue-detail-card" role="dialog" aria-modal="true" aria-labelledby="issue-detail-title">
             <div className="modal-heading">
               <div>
-                <div className="eyebrow">ISSUE DETAILS · {selectedIssue.issueKey}</div>
+                <div className="eyebrow">ISSUE DETAILS Â· {selectedIssue.issueKey}</div>
                 <h2 id="issue-detail-title">{selectedIssue.summary}</h2>
                 <p className="muted">Created {formatDate(selectedIssue.createdAt)}</p>
               </div>
@@ -1522,7 +2310,7 @@ function App() {
                           )
                           .map((item) => (
                             <option key={item.id} value={item.id}>
-                              {item.issueKey} — {item.summary}
+                              {item.issueKey} â€” {item.summary}
                             </option>
                           ))}
                       </select>
@@ -1555,7 +2343,7 @@ function App() {
                           )
                           .map((item) => (
                             <option key={item.id} value={item.id}>
-                              {item.issueKey} — {item.summary}
+                              {item.issueKey} â€” {item.summary}
                             </option>
                           ))}
                       </select>
@@ -1714,14 +2502,14 @@ function App() {
                               <div className="activity-change">
                                 <span>
                                   {activityDisplayValue(item, item.oldValue) ||
-                                    (item.fieldName === 'assigneeId' ? 'Unassigned' : '—')}
+                                    (item.fieldName === 'assigneeId' ? 'Unassigned' : 'â€”')}
                                 </span>
 
                                 <ArrowRight size={12} />
 
                                 <strong>
                                   {activityDisplayValue(item, item.newValue) ||
-                                    (item.fieldName === 'assigneeId' ? 'Unassigned' : '—')}
+                                    (item.fieldName === 'assigneeId' ? 'Unassigned' : 'â€”')}
                                 </strong>
                               </div>
                             )}
@@ -1759,3 +2547,4 @@ function App() {
 }
 
 export default App;
+

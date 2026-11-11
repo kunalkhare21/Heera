@@ -13,6 +13,39 @@ public interface IssueRepository extends JpaRepository<Issue, Long> {
 
     List<Issue> findAllByProjectIdOrderByIssueNumberAsc(Long projectId);
 
+    @Query("""
+        SELECT i
+        FROM Issue i
+        WHERE i.projectId = :projectId
+          AND i.sprintId IS NULL
+        ORDER BY
+            CASE WHEN i.backlogRank IS NULL THEN 1 ELSE 0 END,
+            i.backlogRank ASC,
+            i.issueNumber ASC
+    """)
+    List<Issue> findBacklogIssuesByProjectId(
+            @Param("projectId") Long projectId
+    );
+
+    @Query("""
+        SELECT i
+        FROM Issue i
+        WHERE i.projectId = :projectId
+          AND i.sprintId = :sprintId
+        ORDER BY
+            CASE WHEN i.backlogRank IS NULL THEN 1 ELSE 0 END,
+            i.backlogRank ASC,
+            i.issueNumber ASC
+    """)
+    List<Issue> findAllByProjectIdAndSprintId(
+            @Param("projectId") Long projectId,
+            @Param("sprintId") Long sprintId
+    );
+
+    long countBySprintId(Long sprintId);
+
+    long countBySprintIdAndStatus(Long sprintId, String status);
+
     Optional<Issue> findByIdAndProjectId(Long id, Long projectId);
 
     boolean existsByParentIssueId(Long parentIssueId);

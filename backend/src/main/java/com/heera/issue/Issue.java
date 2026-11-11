@@ -85,6 +85,9 @@ public class Issue {
     @Column(name = "backlog_rank", length = 100)
     private String backlogRank;
 
+    @Column(name = "sprint_id")
+    private Long sprintId;
+
     @Column(
         name = "created_at",
         nullable = false,
@@ -220,6 +223,14 @@ public class Issue {
 
     public String getBacklogRank() {
         return backlogRank;
+    }
+
+    public Long getSprintId() {
+        return sprintId;
+    }
+
+    public void assignToSprint(Long sprintId) {
+        this.sprintId = sprintId;
     }
 
     public Instant getCreatedAt() {

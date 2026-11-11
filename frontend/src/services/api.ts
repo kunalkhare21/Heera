@@ -1,4 +1,4 @@
-
+﻿
 const API_BASE_URL = 'http://localhost:8080/api';
 
 export type AuthUser = {
@@ -51,6 +51,7 @@ export type Issue = {
   storyPoints: number | null;
   acceptanceCriteria: string | null;
   backlogRank: string | null;
+  sprintId: number | null;
 };
 
 export type WorkspaceMember = {
@@ -117,6 +118,89 @@ export type IssueActivity = {
   oldValue: string | null;
   newValue: string | null;
   createdAt: string;
+};
+
+export type SprintStatus = 'FUTURE' | 'ACTIVE' | 'COMPLETED';
+
+export type Sprint = {
+  id: number;
+  projectId: number;
+  name: string;
+  goal: string | null;
+  status: SprintStatus;
+  startDate: string | null;
+  endDate: string | null;
+  createdBy: number;
+  startedAt: string | null;
+  completedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  totalIssueCount: number;
+  completedIssueCount: number;
+};
+
+export type SprintReportIssueSnapshot = {
+  issueId: number | null;
+  issueKey: string;
+  summary: string;
+  issueType: string;
+  priority: string;
+  status: string;
+  storyPoints: number | null;
+  assigneeId: number | null;
+};
+
+export type SprintReportHistoryEvent = {
+  id: number;
+  issueId: number | null;
+  issueKey: string;
+  summary: string;
+  eventType: string;
+  issueStatus: string;
+  storyPoints: number | null;
+  actorUserId: number | null;
+  eventAt: string;
+};
+
+export type SprintReportDailyProgress = {
+  date: string;
+  remainingStoryPoints: number;
+  idealRemainingStoryPoints: number | null;
+  completedStoryPoints: number;
+  totalScopeStoryPoints: number;
+};
+
+export type SprintReport = {
+  sprintId: number;
+  sprintName: string;
+  sprintStatus: SprintStatus;
+  sprintGoal: string | null;
+  startDate: string | null;
+  endDate: string | null;
+  startedAt: string | null;
+  completedAt: string | null;
+  committedBaselineAvailable: boolean;
+  committedIssueCount: number;
+  committedStoryPoints: number;
+  completedIssueCount: number;
+  completedStoryPoints: number;
+  completionPercentage: number | null;
+  carriedOverIssueCount: number;
+  carriedOverStoryPoints: number;
+  addedIssueCount: number;
+  removedIssueCount: number;
+  movedOutIssueCount: number;
+  committedIssues: SprintReportIssueSnapshot[];
+  completedIssues: SprintReportIssueSnapshot[];
+  scopeChanges: SprintReportHistoryEvent[];
+  carriedOverIssues: SprintReportHistoryEvent[];
+  dailyProgress: SprintReportDailyProgress[];
+};
+export type SprintRequest = {
+  name: string;
+  goal?: string | null;
+  startDate?: string | null;
+  endDate?: string | null;
 };
 
 const TOKEN_KEY = 'heera_access_token';
@@ -432,6 +516,7 @@ export const api = {
       storyPoints: number | null;
       acceptanceCriteria: string | null;
       backlogRank: string | null;
+    sprintId: number | null;
     }
   ) {
     return request<Issue>(
@@ -520,4 +605,121 @@ export const api = {
       `/workspaces/${workspaceId}/projects/${projectId}/issues/${issueId}/activity`
     );
   },
+    listSprints(workspaceId: number, projectId: number) {
+    return request<Sprint[]>(
+      `/workspaces/${workspaceId}/projects/${projectId}/sprints`
+    );
+  },
+
+  createSprint(
+    workspaceId: number,
+    projectId: number,
+    data: SprintRequest
+  ) {
+    return request<Sprint>(
+      `/workspaces/${workspaceId}/projects/${projectId}/sprints`,
+      {
+        method: 'POST',
+        body: JSON.stringify(data),
+      }
+    );
+  },
+
+  updateSprint(
+    workspaceId: number,
+    projectId: number,
+    sprintId: number,
+    data: SprintRequest
+  ) {
+    return request<Sprint>(
+      `/workspaces/${workspaceId}/projects/${projectId}/sprints/${sprintId}`,
+      {
+        method: 'PUT',
+        body: JSON.stringify(data),
+      }
+    );
+  },
+
+  deleteSprint(
+    workspaceId: number,
+    projectId: number,
+    sprintId: number
+  ) {
+    return request<void>(
+      `/workspaces/${workspaceId}/projects/${projectId}/sprints/${sprintId}`,
+      { method: 'DELETE' }
+    );
+  },
+
+  startSprint(
+    workspaceId: number,
+    projectId: number,
+    sprintId: number
+  ) {
+    return request<Sprint>(
+      `/workspaces/${workspaceId}/projects/${projectId}/sprints/${sprintId}/start`,
+      { method: 'POST' }
+    );
+  },
+
+  completeSprint(
+    workspaceId: number,
+    projectId: number,
+    sprintId: number
+  ) {
+    return request<Sprint>(
+      `/workspaces/${workspaceId}/projects/${projectId}/sprints/${sprintId}/complete`,
+      { method: 'POST' }
+    );
+  },
+
+  getSprintReport(
+    workspaceId: number,
+    projectId: number,
+    sprintId: number
+  ) {
+    return request<SprintReport>(
+      `/workspaces/${workspaceId}/projects/${projectId}/sprints/${sprintId}/report`
+    );
+  },
+  getBacklog(workspaceId: number, projectId: number) {
+    return request<Issue[]>(
+      `/workspaces/${workspaceId}/projects/${projectId}/backlog`
+    );
+  },
+
+  getSprintIssues(
+    workspaceId: number,
+    projectId: number,
+    sprintId: number
+  ) {
+    return request<Issue[]>(
+      `/workspaces/${workspaceId}/projects/${projectId}/sprints/${sprintId}/issues`
+    );
+  },
+
+  addIssueToSprint(
+    workspaceId: number,
+    projectId: number,
+    sprintId: number,
+    issueId: number
+  ) {
+    return request<Issue>(
+      `/workspaces/${workspaceId}/projects/${projectId}/sprints/${sprintId}/issues/${issueId}`,
+      { method: 'POST' }
+    );
+  },
+
+  removeIssueFromSprint(
+    workspaceId: number,
+    projectId: number,
+    sprintId: number,
+    issueId: number
+  ) {
+    return request<Issue>(
+      `/workspaces/${workspaceId}/projects/${projectId}/sprints/${sprintId}/issues/${issueId}`,
+      { method: 'DELETE' }
+    );
+  },
 };
+

@@ -1,4 +1,4 @@
-
+﻿
 package com.heera.issue.service;
 
 import com.heera.issue.Issue;
@@ -10,6 +10,9 @@ import com.heera.issue.dto.IssueResponse;
 import com.heera.issue.dto.UpdateIssueRequest;
 import com.heera.project.Project;
 import com.heera.project.ProjectRepository;
+import com.heera.sprint.SprintRepository;
+import com.heera.sprint.SprintIssueHistory;
+import com.heera.sprint.SprintIssueHistoryRepository;
 import com.heera.user.UserRepository;
 import com.heera.workspace.WorkspaceMembershipRepository;
 import com.heera.workspace.WorkspaceRepository;
@@ -39,6 +42,8 @@ public class IssueService {
     private final UserRepository userRepository;
     private final IssueActivityService activityService;
     private final EntityManager entityManager;
+    private final SprintRepository sprintRepository;
+    private final SprintIssueHistoryRepository sprintHistoryRepository;
 
     public IssueService(
             IssueRepository issueRepository,
@@ -48,7 +53,9 @@ public class IssueService {
             WorkspaceAdminPermissionRepository permissionRepository,
             UserRepository userRepository,
             IssueActivityService activityService,
-            EntityManager entityManager) {
+            EntityManager entityManager,
+            SprintRepository sprintRepository,
+            SprintIssueHistoryRepository sprintHistoryRepository) {
 
         this.issueRepository = issueRepository;
         this.projectRepository = projectRepository;
@@ -58,6 +65,8 @@ public class IssueService {
         this.userRepository = userRepository;
         this.activityService = activityService;
         this.entityManager = entityManager;
+        this.sprintRepository = sprintRepository;
+        this.sprintHistoryRepository = sprintHistoryRepository;
     }
 
     @Transactional(readOnly = true)
@@ -175,6 +184,7 @@ public class IssueService {
 
         Long newEpicId = request.epicId();
         Long newParentIssueId = request.parentIssueId();
+        BigDecimal oldStoryPoints = issue.getStoryPoints();
         BigDecimal newStoryPoints = request.storyPoints();
         String newAcceptanceCriteria =
                 normalizeDescription(request.acceptanceCriteria());
@@ -231,6 +241,7 @@ public class IssueService {
         recordIfChanged(
                 issue.getId(), userId, "backlogRank",
                 issue.getBacklogRank(), newBacklogRank);
+                
 
         issue.updateDetails(
                 newSummary,
@@ -251,6 +262,10 @@ public class IssueService {
         if (changed) {
             issueRepository.saveAndFlush(issue);
             entityManager.refresh(issue);
+
+            if (!Objects.equals(oldStoryPoints, newStoryPoints)) {
+                recordSprintProgressEvent(issue, project, userId, "STORY_POINTS_CHANGED");
+            }
         }
 
         return toResponse(issue, project);
@@ -287,6 +302,9 @@ public class IssueService {
 
             issueRepository.saveAndFlush(issue);
             entityManager.refresh(issue);
+
+            recordSprintProgressEvent(
+                    issue, project, userId, "STATUS_CHANGED");
         }
 
         return toResponse(issue, project);
@@ -494,6 +512,30 @@ public class IssueService {
                         HttpStatus.NOT_FOUND, "Issue not found"));
     }
 
+    private void recordSprintProgressEvent(
+            Issue issue,
+            Project project,
+            Long userId,
+            String eventType) {
+
+        Long sprintId = issue.getSprintId();
+
+        if (sprintId == null
+                || !sprintRepository.findByIdAndStatus(
+                        sprintId, "ACTIVE").isPresent()) {
+            return;
+        }
+
+        sprintHistoryRepository.save(
+                new SprintIssueHistory(
+                        sprintId,
+                        issue,
+                        project.getProjectKey(),
+                        eventType,
+                        userId
+                )
+        );
+    }
     private IssueResponse toResponse(Issue issue, Project project) {
         return new IssueResponse(
                 issue.getId(),
@@ -512,7 +554,8 @@ public class IssueService {
                 issue.getParentIssueId(),
                 issue.getStoryPoints(),
                 issue.getAcceptanceCriteria(),
-                issue.getBacklogRank()
+                issue.getBacklogRank(),
+                issue.getSprintId()
         );
     }
 
@@ -532,3 +575,7 @@ public class IssueService {
                         HttpStatus.NOT_FOUND, "Project not found"));
     }
 }
+
+
+
+

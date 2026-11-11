@@ -1,4 +1,4 @@
-package com.heera.issue.service;
+﻿package com.heera.issue.service;
 
 import jakarta.persistence.EntityManager;
 import com.heera.issue.activity.IssueActivityService;
@@ -11,6 +11,8 @@ import com.heera.issue.dto.IssueStatus;
 import com.heera.issue.dto.UpdateIssueRequest;
 import com.heera.project.Project;
 import com.heera.project.ProjectRepository;
+import com.heera.sprint.SprintRepository;
+import com.heera.sprint.SprintIssueHistoryRepository;
 import com.heera.user.UserRepository;
 import com.heera.workspace.WorkspaceMembershipRepository;
 import com.heera.workspace.WorkspaceRepository;
@@ -65,6 +67,12 @@ class IssueServiceTest {
     @Mock
     private EntityManager entityManager;
 
+    @Mock
+    private SprintRepository sprintRepository;
+
+    @Mock
+    private SprintIssueHistoryRepository sprintHistoryRepository;
+
     private IssueService service;
 
     @BeforeEach
@@ -77,7 +85,9 @@ class IssueServiceTest {
                 permissionRepository,
                 userRepository,
                 activityService,
-                entityManager
+                entityManager,
+                sprintRepository,
+                sprintHistoryRepository
         );
     }
 
@@ -620,3 +630,5 @@ class IssueServiceTest {
     }
 
 }
+
+
