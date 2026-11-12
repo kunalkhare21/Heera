@@ -1,4 +1,4 @@
-﻿
+
 import { useEffect, useState, type FormEvent } from 'react';
 import {
   Activity, ArrowRight, Bell, CheckCircle2, ChevronDown, FolderKanban, KanbanSquare,
@@ -9,9 +9,10 @@ import {
   api, clearSession, getStoredUser, getStoredWorkspace, getToken,
   saveLogin, saveRegistration, type AuthUser, type Issue, type Project,
   type RegisterResponse, type IssueComment, type IssueActivity,
-  type WorkspaceMember, type IssueStatus, type WorkspaceInvitation, type WorkspaceRole, type WorkspaceAdminPermissions, type Sprint, type SprintReport
+  type WorkspaceMember, type IssueStatus, type WorkspaceInvitation, type WorkspaceRole, type WorkspaceAdminPermissions, type Sprint, type SprintReport, type KanbanSettings
 } from './services/api';
 import SprintTrendCharts from './components/SprintTrendCharts';
+import KanbanBoard from './components/KanbanBoard';
 
 type AuthMode = 'login' | 'register';
 
@@ -67,8 +68,16 @@ function App() {
   const [detailError, setDetailError] = useState('');
 
   // Teams page state - kept separate from issue-detail members
-  const [activeView, setActiveView] = useState<'overview' | 'projects' | 'issues' | 'scrum' | 'teams' | 'settings'>('overview');
+  // Teams page state - kept separate from issue-detail members
+  const [activeView, setActiveView] = useState<
+    'overview' | 'projects' | 'issues' | 'kanban' | 'scrum' | 'teams' | 'settings'
+  >('overview');
   const [teamMembers, setTeamMembers] = useState<WorkspaceMember[]>([]);
+  const [kanbanMembers, setKanbanMembers] = useState<WorkspaceMember[]>([]);
+  const [kanbanSettings, setKanbanSettings] = useState<KanbanSettings | null>(null);
+  const [kanbanCanManageSettings, setKanbanCanManageSettings] = useState(false);
+  const [kanbanSettingsLoading, setKanbanSettingsLoading] = useState(false);
+  const [kanbanSettingsError, setKanbanSettingsError] = useState('');
   const [teamInvitations, setTeamInvitations] = useState<WorkspaceInvitation[]>([]);
   const [teamPermissions, setTeamPermissions] = useState<WorkspaceAdminPermissions | null>(null);
   const [teamLoading, setTeamLoading] = useState(false);
@@ -315,6 +324,98 @@ function App() {
       cancelled = true;
     };
   }, [user, workspaceId, activeView, workspace?.role]);
+  useEffect(() => {
+    if (!user || !workspaceId || activeView !== 'kanban') return;
+
+    const currentWorkspaceId = workspaceId;
+    let cancelled = false;
+
+    async function loadKanbanMembers() {
+      try {
+        const memberItems = await api.listWorkspaceMembers(currentWorkspaceId);
+
+        if (!cancelled) {
+          setKanbanMembers(memberItems);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setError(
+            err instanceof Error
+              ? err.message
+              : 'Could not load Kanban board members.'
+          );
+        }
+      }
+    }
+
+    loadKanbanMembers();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [user, workspaceId, activeView]);
+
+  useEffect(() => {
+    if (!user || !workspaceId || !selectedProjectId || activeView !== 'kanban') {
+      setKanbanSettings(null);
+      setKanbanCanManageSettings(false);
+      return;
+    }
+
+    const currentWorkspaceId = workspaceId;
+    const currentProjectId = selectedProjectId;
+    const currentRole = workspace?.role?.toUpperCase();
+    let cancelled = false;
+
+    async function loadKanbanSettings() {
+      setKanbanSettingsLoading(true);
+      setKanbanSettingsError('');
+      setKanbanSettings(null);
+      setKanbanCanManageSettings(currentRole === 'OWNER');
+
+      try {
+        const settings = await api.getKanbanSettings(
+          currentWorkspaceId,
+          currentProjectId
+        );
+
+        if (cancelled) return;
+        setKanbanSettings(settings);
+
+        if (currentRole === 'ADMIN') {
+          try {
+            const permissions = await api.getWorkspaceAdminPermissions(
+              currentWorkspaceId
+            );
+
+            if (!cancelled) {
+              setKanbanCanManageSettings(
+                permissions.canManageProjectSettings
+              );
+            }
+          } catch {
+            if (!cancelled) setKanbanCanManageSettings(false);
+          }
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setKanbanSettingsError(
+            err instanceof Error
+              ? err.message
+              : 'Could not load Kanban settings.'
+          );
+        }
+      } finally {
+        if (!cancelled) setKanbanSettingsLoading(false);
+      }
+    }
+
+    loadKanbanSettings();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [user, workspaceId, selectedProjectId, activeView, workspace?.role]);
   async function refreshScrumData(preferredSprintId: number | null = selectedSprintId) {
     if (!workspaceId || !selectedProjectId) return;
 
@@ -764,6 +865,84 @@ function App() {
       setDetailError(err instanceof Error ? err.message : 'Could not update issue status.');
     } finally {
       setDetailBusy(false);
+    }
+  }
+
+  async function handleKanbanStatusChange(
+    issueId: number,
+    status: IssueStatus
+  ): Promise<Issue> {
+    if (!workspaceId || !selectedProjectId) {
+      throw new Error('Please select a workspace and project.');
+    }
+
+    const updated = await api.changeIssueStatus(
+      workspaceId,
+      selectedProjectId,
+      issueId,
+      status
+    );
+
+    setIssues((items) =>
+      items.map((item) => item.id === updated.id ? updated : item)
+    );
+
+    setSelectedIssue((current) =>
+      current?.id === updated.id ? updated : current
+    );
+
+    return updated;
+  }
+
+  async function handleSaveKanbanSettings(
+    settings: Pick<KanbanSettings, 'wipOpen' | 'wipInProgress' | 'wipInReview' | 'wipDone'>
+  ): Promise<KanbanSettings> {
+    if (!workspaceId || !selectedProjectId) {
+      throw new Error('Please select a workspace and project.');
+    }
+
+    setKanbanSettingsError('');
+
+    try {
+      const updated = await api.updateKanbanSettings(
+        workspaceId,
+        selectedProjectId,
+        settings
+      );
+      setKanbanSettings(updated);
+      return updated;
+    } catch (err) {
+      const message = err instanceof Error
+        ? err.message
+        : 'Could not save Kanban settings.';
+      setKanbanSettingsError(message);
+      throw err;
+    }
+  }
+
+  async function handleSaveKanbanPreference(
+    swimlaneMode: KanbanSettings['swimlaneMode']
+  ): Promise<KanbanSettings> {
+    if (!workspaceId || !selectedProjectId) {
+      throw new Error('Please select a workspace and project.');
+    }
+
+    setKanbanSettingsError('');
+
+    try {
+      const updated = await api.updateKanbanPreference(
+        workspaceId,
+        selectedProjectId,
+        swimlaneMode
+      );
+      setKanbanSettings(updated);
+      return updated;
+    } catch (err) {
+      const message = err instanceof Error
+        ? err.message
+        : 'Could not save your Kanban preference.';
+      setKanbanSettingsError(message);
+      throw err;
     }
   }
 
@@ -1219,7 +1398,7 @@ function App() {
           </section>
         </div>
 
-        <footer className="auth-footer">Heera Â· A clearer way to move work forward <span>Built for teams</span></footer>
+        <footer className="auth-footer">Heera · A clearer way to move work forward <span>Built for teams</span></footer>
       </div>
     );
   }
@@ -1259,6 +1438,7 @@ function App() {
         <nav>
           <button className={`nav-item ${activeView === 'overview' ? 'active' : ''}`} onClick={() => setActiveView('overview')}><LayoutDashboard size={18}/><span>Overview</span></button>
           <button className={`nav-item ${activeView === 'issues' ? 'active' : ''}`} onClick={() => setActiveView('issues')}><ListTodo size={18}/><span>Issues</span></button>
+          <button className={`nav-item ${activeView === 'kanban' ? 'active' : ''}`} onClick={() => setActiveView('kanban')}><KanbanSquare size={18}/><span>Kanban board</span></button>
           <button className={`nav-item ${activeView === 'scrum' ? 'active' : ''}`} onClick={() => setActiveView('scrum')}><KanbanSquare size={18}/><span>Scrum board</span></button>
           <button className={`nav-item ${activeView === 'projects' ? 'active' : ''}`} onClick={() => setActiveView('projects')}><FolderKanban size={18}/><span>Projects</span></button>
           <button className={`nav-item ${activeView === 'teams' ? 'active' : ''}`} onClick={() => setActiveView('teams')}><Users size={18}/><span>Teams</span></button>
@@ -1524,10 +1704,10 @@ function App() {
                                 <span className="muted"> {sprint.status}</span>
                                 <p className="muted">{sprint.goal || 'No sprint goal'}</p>
                                 <p className="muted">
-                                  {sprint.startDate || 'No start date'} â€“ {sprint.endDate || 'No end date'}
+                                  {sprint.startDate || 'No start date'} – {sprint.endDate || 'No end date'}
                                 </p>
                                 <p className="muted">
-                                  {sprint.totalIssueCount} issues Â· {sprint.completedIssueCount} completed
+                                  {sprint.totalIssueCount} issues · {sprint.completedIssueCount} completed
                                 </p>
                               </div>
                               <div className="scrum-sprint-actions">
@@ -1573,8 +1753,8 @@ function App() {
                                   <strong>{issue.issueKey}</strong>
                                   <p>{issue.summary}</p>
                                   <span className="muted">
-                                    {issue.issueType} Â· {issue.status} Â· {issue.priority}
-                                    {issue.storyPoints !== null ? ` Â· ${issue.storyPoints} points` : ''}
+                                    {issue.issueType} · {issue.status} · {issue.priority}
+                                    {issue.storyPoints !== null ? ` · ${issue.storyPoints} points` : ''}
                                   </span>
                                 </div>
                                 <button className="text-button" type="button"
@@ -1598,8 +1778,8 @@ function App() {
                                   <strong>{issue.issueKey}</strong>
                                   <p>{issue.summary}</p>
                                   <span className="muted">
-                                    {issue.issueType} Â· {issue.status} Â· {issue.priority}
-                                    {issue.storyPoints !== null ? ` Â· ${issue.storyPoints} points` : ''}
+                                    {issue.issueType} · {issue.status} · {issue.priority}
+                                    {issue.storyPoints !== null ? ` · ${issue.storyPoints} points` : ''}
                                   </span>
                                 </div>
                                 <button className="text-button" type="button"
@@ -1773,9 +1953,9 @@ function App() {
                                         <strong>{issue.issueKey}</strong>
                                         <p>{issue.summary}</p>
                                         <span className="muted">
-                                          {issue.issueType} Â· {issue.status} Â· {issue.priority}
+                                          {issue.issueType} · {issue.status} · {issue.priority}
                                           {issue.storyPoints !== null
-                                            ? ` Â· ${issue.storyPoints} points`
+                                            ? ` · ${issue.storyPoints} points`
                                             : ''}
                                         </span>
                                       </div>
@@ -1795,9 +1975,9 @@ function App() {
                                         <strong>{issue.issueKey}</strong>
                                         <p>{issue.summary}</p>
                                         <span className="muted">
-                                          {issue.issueType} Â· {issue.status}
+                                          {issue.issueType} · {issue.status}
                                           {issue.storyPoints !== null
-                                            ? ` Â· ${issue.storyPoints} points`
+                                            ? ` · ${issue.storyPoints} points`
                                             : ''}
                                         </span>
                                       </div>
@@ -1816,11 +1996,11 @@ function App() {
                                   <div className="sprint-report-event" key={event.id}>
                                     <div>
                                       <strong>{event.eventType.replaceAll('_', ' ')}</strong>
-                                      <p>{event.issueKey} â€” {event.summary}</p>
+                                      <p>{event.issueKey} — {event.summary}</p>
                                       <span className="muted">
                                         {event.issueStatus}
                                         {event.storyPoints !== null
-                                          ? ` Â· ${event.storyPoints} points`
+                                          ? ` · ${event.storyPoints} points`
                                           : ''}
                                       </span>
                                     </div>
@@ -1840,11 +2020,11 @@ function App() {
                                 sprintReport.carriedOverIssues.map((event) => (
                                   <div className="sprint-report-event" key={event.id}>
                                     <div>
-                                      <strong>{event.issueKey} â€” {event.summary}</strong>
+                                      <strong>{event.issueKey} — {event.summary}</strong>
                                       <p className="muted">
                                         {event.issueStatus}
                                         {event.storyPoints !== null
-                                          ? ` Â· ${event.storyPoints} points`
+                                          ? ` · ${event.storyPoints} points`
                                           : ''}
                                       </p>
                                     </div>
@@ -1861,6 +2041,40 @@ function App() {
                         )}
                       </section>
                     </>
+                  )}
+                </section>
+              ) : activeView === 'kanban' ? (
+                <section className="panel data-panel">
+                  <div className="panel-heading">
+                    <div>
+                      <h2><KanbanSquare size={20}/> Kanban board</h2>
+                      <p className="muted">
+                        Visualize project work and move issues through your workflow.
+                      </p>
+                    </div>
+                    <span className="project-key">{issues.length} issues</span>
+                  </div>
+
+                  {!selectedProjectId ? (
+                    <div className="empty-state">
+                      <FolderKanban size={25}/>
+                      <strong>Select a project first</strong>
+                      <p>Choose a project to view its Kanban board.</p>
+                    </div>
+                  ) : (
+                    <KanbanBoard
+                      currentUserId={user.userId}
+                      issues={issues}
+                      members={kanbanMembers}
+                      settings={kanbanSettings}
+                      canManageSettings={kanbanCanManageSettings}
+                      settingsLoading={kanbanSettingsLoading}
+                      settingsError={kanbanSettingsError}
+                      onSaveSettings={handleSaveKanbanSettings}
+                      onSavePreference={handleSaveKanbanPreference}
+                      onIssueClick={loadIssueDetails}
+                      onStatusChange={handleKanbanStatusChange}
+                    />
                   )}
                 </section>
               ) : (
@@ -2056,7 +2270,7 @@ function App() {
             </>
           )}
 
-          <footer className="page-footer">Heera Â· Work management, built step by step <span>Issue management milestone</span></footer>
+          <footer className="page-footer">Heera · Work management, built step by step <span>Issue management milestone</span></footer>
         </section>
       </main>
 
@@ -2136,7 +2350,7 @@ function App() {
                       )
                       .map((item) => (
                         <option key={item.id} value={item.id}>
-                          {item.issueKey} â€” {item.summary}
+                          {item.issueKey} — {item.summary}
                         </option>
                       ))}
                   </select>
@@ -2158,7 +2372,7 @@ function App() {
                       )
                       .map((item) => (
                         <option key={item.id} value={item.id}>
-                          {item.issueKey} â€” {item.summary}
+                          {item.issueKey} — {item.summary}
                         </option>
                       ))}
                   </select>
@@ -2214,7 +2428,7 @@ function App() {
           <section className="modal-card issue-detail-card" role="dialog" aria-modal="true" aria-labelledby="issue-detail-title">
             <div className="modal-heading">
               <div>
-                <div className="eyebrow">ISSUE DETAILS Â· {selectedIssue.issueKey}</div>
+                <div className="eyebrow">ISSUE DETAILS · {selectedIssue.issueKey}</div>
                 <h2 id="issue-detail-title">{selectedIssue.summary}</h2>
                 <p className="muted">Created {formatDate(selectedIssue.createdAt)}</p>
               </div>
@@ -2310,7 +2524,7 @@ function App() {
                           )
                           .map((item) => (
                             <option key={item.id} value={item.id}>
-                              {item.issueKey} â€” {item.summary}
+                              {item.issueKey} — {item.summary}
                             </option>
                           ))}
                       </select>
@@ -2343,7 +2557,7 @@ function App() {
                           )
                           .map((item) => (
                             <option key={item.id} value={item.id}>
-                              {item.issueKey} â€” {item.summary}
+                              {item.issueKey} — {item.summary}
                             </option>
                           ))}
                       </select>
@@ -2502,14 +2716,14 @@ function App() {
                               <div className="activity-change">
                                 <span>
                                   {activityDisplayValue(item, item.oldValue) ||
-                                    (item.fieldName === 'assigneeId' ? 'Unassigned' : 'â€”')}
+                                    (item.fieldName === 'assigneeId' ? 'Unassigned' : '—')}
                                 </span>
 
                                 <ArrowRight size={12} />
 
                                 <strong>
                                   {activityDisplayValue(item, item.newValue) ||
-                                    (item.fieldName === 'assigneeId' ? 'Unassigned' : 'â€”')}
+                                    (item.fieldName === 'assigneeId' ? 'Unassigned' : '—')}
                                 </strong>
                               </div>
                             )}

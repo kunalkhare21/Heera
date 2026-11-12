@@ -1,4 +1,4 @@
-﻿
+
 const API_BASE_URL = 'http://localhost:8080/api';
 
 export type AuthUser = {
@@ -195,6 +195,15 @@ export type SprintReport = {
   scopeChanges: SprintReportHistoryEvent[];
   carriedOverIssues: SprintReportHistoryEvent[];
   dailyProgress: SprintReportDailyProgress[];
+};
+export type SwimlaneMode = 'NONE' | 'ASSIGNEE' | 'PRIORITY' | 'EPIC';
+
+export type KanbanSettings = {
+  wipOpen: number | null;
+  wipInProgress: number | null;
+  wipInReview: number | null;
+  wipDone: number | null;
+  swimlaneMode: SwimlaneMode;
 };
 export type SprintRequest = {
   name: string;
@@ -680,6 +689,39 @@ export const api = {
   ) {
     return request<SprintReport>(
       `/workspaces/${workspaceId}/projects/${projectId}/sprints/${sprintId}/report`
+    );
+  },
+  getKanbanSettings(workspaceId: number, projectId: number) {
+    return request<KanbanSettings>(
+      `/workspaces/${workspaceId}/projects/${projectId}/kanban-settings`
+    );
+  },
+
+  updateKanbanSettings(
+    workspaceId: number,
+    projectId: number,
+    settings: Pick<KanbanSettings, 'wipOpen' | 'wipInProgress' | 'wipInReview' | 'wipDone'>
+  ) {
+    return request<KanbanSettings>(
+      `/workspaces/${workspaceId}/projects/${projectId}/kanban-settings`,
+      {
+        method: 'PUT',
+        body: JSON.stringify(settings),
+      }
+    );
+  },
+
+  updateKanbanPreference(
+    workspaceId: number,
+    projectId: number,
+    swimlaneMode: SwimlaneMode
+  ) {
+    return request<KanbanSettings>(
+      `/workspaces/${workspaceId}/projects/${projectId}/kanban-settings/preference`,
+      {
+        method: 'PUT',
+        body: JSON.stringify({ swimlaneMode }),
+      }
     );
   },
   getBacklog(workspaceId: number, projectId: number) {
