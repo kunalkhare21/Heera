@@ -1,4 +1,4 @@
-﻿package com.heera.sprint;
+package com.heera.sprint;
 
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;

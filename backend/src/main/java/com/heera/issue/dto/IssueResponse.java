@@ -3,6 +3,7 @@ package com.heera.issue.dto;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 
 public record IssueResponse(
         Long id,
@@ -22,7 +23,11 @@ public record IssueResponse(
         BigDecimal storyPoints,
         String acceptanceCriteria,
         String backlogRank,
-        Long sprintId
+        Long sprintId,
+        Long fixVersionId,
+        Long affectedVersionId,
+        LocalDate startDate,
+        LocalDate dueDate
 ) {
 
     public IssueResponse(
@@ -52,6 +57,10 @@ public record IssueResponse(
                 assigneeId,
                 createdAt,
                 updatedAt,
+                null,
+                null,
+                null,
+                null,
                 null,
                 null,
                 null,

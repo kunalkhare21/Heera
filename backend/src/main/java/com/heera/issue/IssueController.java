@@ -9,7 +9,10 @@ import com.heera.user.User;
 
 import jakarta.validation.Valid;
 
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
@@ -88,7 +91,79 @@ public class IssueController {
         );
     }
 
-        @DeleteMapping("/{issueId}")
+    @GetMapping("/search")
+    public List<IssueResponse> searchIssues(
+            @PathVariable Long workspaceId,
+            @PathVariable Long projectId,
+            @AuthenticationPrincipal User user,
+            @RequestParam(required = false) String query,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String priority,
+            @RequestParam(required = false) String issueType) {
+
+        return issueService.searchIssues(
+                workspaceId,
+                projectId,
+                user.getId(),
+                query,
+                status,
+                priority,
+                issueType
+        );
+    }
+
+    @GetMapping("/export")
+    public ResponseEntity<String> exportIssues(
+            @PathVariable Long workspaceId,
+            @PathVariable Long projectId,
+            @AuthenticationPrincipal User user,
+            @RequestParam(required = false) String query,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String priority,
+            @RequestParam(required = false) String issueType) {
+
+        List<IssueResponse> issues = issueService.searchIssues(
+                workspaceId,
+                projectId,
+                user.getId(),
+                query,
+                status,
+                priority,
+                issueType
+        );
+
+        StringBuilder csv = new StringBuilder();
+        csv.append("issueKey,summary,issueType,status,priority,assigneeId\n");
+
+        for (IssueResponse issue : issues) {
+            csv.append(issue.issueKey()).append(',')
+                    .append(escapeCsv(issue.summary())).append(',')
+                    .append(issue.issueType()).append(',')
+                    .append(issue.status()).append(',')
+                    .append(issue.priority()).append(',')
+                    .append(issue.assigneeId() == null ? "" : issue.assigneeId())
+                    .append('\n');
+        }
+
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=issues.csv")
+                .contentType(MediaType.TEXT_PLAIN)
+                .body(csv.toString());
+    }
+
+    private String escapeCsv(String value) {
+        if (value == null) {
+            return "";
+        }
+
+        String escaped = value.replace("\"", "\"\"");
+        if (escaped.contains(",") || escaped.contains("\"") || escaped.contains("\n")) {
+            return '"' + escaped + '"';
+        }
+        return escaped;
+    }
+
+    @DeleteMapping("/{issueId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void deleteIssue(
             @PathVariable Long workspaceId,

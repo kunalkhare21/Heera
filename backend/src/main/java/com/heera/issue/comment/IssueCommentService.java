@@ -4,8 +4,10 @@ package com.heera.issue.comment;
 import com.heera.issue.Issue;
 import com.heera.issue.IssueRepository;
 import com.heera.issue.activity.IssueActivityService;
+import com.heera.issue.attachment.IssueAttachmentService;
 import com.heera.issue.comment.dto.CommentResponse;
 import com.heera.issue.comment.dto.CreateCommentRequest;
+import com.heera.notification.NotificationService;
 import com.heera.project.ProjectRepository;
 import com.heera.user.User;
 import com.heera.user.UserRepository;
@@ -31,6 +33,8 @@ public class IssueCommentService {
     private final WorkspaceMembershipRepository membershipRepository;
     private final UserRepository userRepository;
     private final IssueActivityService activityService;
+    private final NotificationService notificationService;
+    private final IssueAttachmentService attachmentService;
     private final EntityManager entityManager;
 
     public IssueCommentService(
@@ -41,6 +45,8 @@ public class IssueCommentService {
             WorkspaceMembershipRepository membershipRepository,
             UserRepository userRepository,
             IssueActivityService activityService,
+            NotificationService notificationService,
+            IssueAttachmentService attachmentService,
             EntityManager entityManager) {
 
         this.commentRepository = commentRepository;
@@ -50,6 +56,8 @@ public class IssueCommentService {
         this.membershipRepository = membershipRepository;
         this.userRepository = userRepository;
         this.activityService = activityService;
+        this.notificationService = notificationService;
+        this.attachmentService = attachmentService;
         this.entityManager = entityManager;
     }
 
@@ -107,6 +115,16 @@ public class IssueCommentService {
                 "Comment #" + comment.getId()
         );
 
+        notificationService.notifyMentionedUsers(
+                workspaceId,
+                projectId,
+                issueId,
+                userId,
+                content,
+                request.mentionedUserIds());
+        notificationService.notifyComment(
+                workspaceId, projectId, issueId, userId);
+
         updateParentIssueTimestamp(issueId, issue);
 
         return toResponse(comment);
@@ -153,6 +171,14 @@ public class IssueCommentService {
                 newContent
         );
 
+        notificationService.notifyMentionedUsers(
+                workspaceId,
+                projectId,
+                issueId,
+                userId,
+                newContent,
+                request.mentionedUserIds());
+
         updateParentIssueTimestamp(issueId, issue);
 
         return toResponse(comment);
@@ -182,6 +208,7 @@ public class IssueCommentService {
                 null
         );
 
+        attachmentService.deleteCommentAttachments(workspaceId, projectId, issueId, commentId, userId);
         commentRepository.delete(comment);
         commentRepository.flush();
 

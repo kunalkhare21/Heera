@@ -1,10 +1,12 @@
 package com.heera.issue.dto;
 
-import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 
 public record ChangeIssueStatusRequest(
 
-        @NotNull(message = "Issue status is required")
-        IssueStatus status
+        @NotBlank(message = "Issue status is required")
+        @Size(max = 40, message = "Issue status cannot exceed 40 characters")
+        String status
 ) {
 }

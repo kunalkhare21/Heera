@@ -1,4 +1,3 @@
-
 package com.heera.sprint;
 
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -16,10 +15,10 @@ public interface SprintIssueSnapshotRepository
             Long sprintId,
             String snapshotType);
 
-    long countBySprintIdAndSnapshotTypeAndIssueStatus(
+    long countBySprintIdAndSnapshotTypeAndStatusCategory(
             Long sprintId,
             String snapshotType,
-            String issueStatus);
+            String statusCategory);
 
     boolean existsBySprintIdAndIssueKeyAndSnapshotType(
             Long sprintId,

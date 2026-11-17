@@ -45,6 +45,9 @@ class ProjectServiceTest {
     @Mock
     private WorkspaceAdminPermissionRepository permissionRepository;
 
+    @Mock
+    private com.heera.workflow.service.WorkflowService workflowService;
+
     @InjectMocks
     private ProjectService projectService;
 
@@ -82,6 +85,7 @@ class ProjectServiceTest {
                 .findByWorkspaceId(workspaceId);
 
         verify(projectRepository).save(any(Project.class));
+        verify(workflowService).createDefaultWorkflow(result.getId());
     }
 
     @Test
@@ -112,6 +116,7 @@ class ProjectServiceTest {
 
         assertNotNull(result);
         verify(projectRepository).save(any(Project.class));
+        verify(workflowService).createDefaultWorkflow(result.getId());
     }
 
     @Test

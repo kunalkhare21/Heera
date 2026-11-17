@@ -1,9 +1,10 @@
-﻿
+
 package com.heera.issue.service;
 
 import com.heera.issue.Issue;
 import com.heera.issue.IssueRepository;
 import com.heera.issue.activity.IssueActivityService;
+import com.heera.notification.NotificationService;
 import com.heera.issue.dto.ChangeIssueStatusRequest;
 import com.heera.issue.dto.CreateIssueRequest;
 import com.heera.issue.dto.IssueResponse;
@@ -13,6 +14,11 @@ import com.heera.project.ProjectRepository;
 import com.heera.sprint.SprintRepository;
 import com.heera.sprint.SprintIssueHistory;
 import com.heera.sprint.SprintIssueHistoryRepository;
+import com.heera.workflow.WorkflowStatus;
+import com.heera.workflow.WorkflowTransition;
+import com.heera.workflow.WorkflowApprovalRunRepository;
+import com.heera.workflow.service.WorkflowTransitionPolicyService;
+import com.heera.workflow.service.WorkflowService;
 import com.heera.user.UserRepository;
 import com.heera.workspace.WorkspaceMembershipRepository;
 import com.heera.workspace.WorkspaceRepository;
@@ -29,6 +35,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 
 @Service
@@ -44,6 +51,10 @@ public class IssueService {
     private final EntityManager entityManager;
     private final SprintRepository sprintRepository;
     private final SprintIssueHistoryRepository sprintHistoryRepository;
+    private final WorkflowService workflowService;
+    private final WorkflowTransitionPolicyService transitionPolicyService;
+    private final WorkflowApprovalRunRepository approvalRunRepository;
+    private final NotificationService notificationService;
 
     public IssueService(
             IssueRepository issueRepository,
@@ -55,7 +66,11 @@ public class IssueService {
             IssueActivityService activityService,
             EntityManager entityManager,
             SprintRepository sprintRepository,
-            SprintIssueHistoryRepository sprintHistoryRepository) {
+            SprintIssueHistoryRepository sprintHistoryRepository,
+            WorkflowService workflowService,
+            WorkflowTransitionPolicyService transitionPolicyService,
+            WorkflowApprovalRunRepository approvalRunRepository,
+            NotificationService notificationService) {
 
         this.issueRepository = issueRepository;
         this.projectRepository = projectRepository;
@@ -67,6 +82,10 @@ public class IssueService {
         this.entityManager = entityManager;
         this.sprintRepository = sprintRepository;
         this.sprintHistoryRepository = sprintHistoryRepository;
+        this.workflowService = workflowService;
+        this.transitionPolicyService = transitionPolicyService;
+        this.approvalRunRepository = approvalRunRepository;
+        this.notificationService = notificationService;
     }
 
     @Transactional(readOnly = true)
@@ -81,6 +100,60 @@ public class IssueService {
         return issueRepository
                 .findAllByProjectIdOrderByIssueNumberAsc(projectId)
                 .stream()
+                .map(issue -> toResponse(issue, project))
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<IssueResponse> searchIssues(
+            Long workspaceId,
+            Long projectId,
+            Long userId,
+            String query,
+            String status,
+            String priority,
+            String issueType) {
+
+        requireWorkspaceMembership(workspaceId, userId);
+        Project project = requireProject(workspaceId, projectId);
+
+        String normalizedQuery = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
+        String normalizedStatus = status == null || status.isBlank() ? null : status.trim().toUpperCase(Locale.ROOT);
+        String normalizedPriority = priority == null || priority.isBlank() ? null : priority.trim().toUpperCase(Locale.ROOT);
+        String normalizedIssueType = issueType == null || issueType.isBlank() ? null : issueType.trim().toUpperCase(Locale.ROOT);
+
+        return issueRepository
+                .findAllByProjectIdOrderByIssueNumberAsc(projectId)
+                .stream()
+                .filter(issue -> {
+                    if (!normalizedQuery.isBlank()) {
+                        String haystack = String.join(" ",
+                                issue.getIssueKey(),
+                                issue.getSummary(),
+                                issue.getDescription() == null ? "" : issue.getDescription(),
+                                issue.getIssueType(),
+                                issue.getPriority(),
+                                issue.getStatus());
+
+                        if (!haystack.toLowerCase(Locale.ROOT).contains(normalizedQuery)) {
+                            return false;
+                        }
+                    }
+
+                    if (normalizedStatus != null && !normalizedStatus.equalsIgnoreCase(issue.getStatus())) {
+                        return false;
+                    }
+
+                    if (normalizedPriority != null && !normalizedPriority.equalsIgnoreCase(issue.getPriority())) {
+                        return false;
+                    }
+
+                    if (normalizedIssueType != null && !normalizedIssueType.equalsIgnoreCase(issue.getIssueType())) {
+                        return false;
+                    }
+
+                    return true;
+                })
                 .map(issue -> toResponse(issue, project))
                 .toList();
     }
@@ -118,6 +191,9 @@ public class IssueService {
                 normalizeDescription(request.acceptanceCriteria());
         String backlogRank = normalizeBacklogRank(request.backlogRank());
 
+        WorkflowStatus initialWorkflowStatus =
+                workflowService.getInitialStatusForProject(project.getId());
+
         Issue issue = new Issue(
                 project.getId(),
                 nextIssueNumber,
@@ -129,6 +205,8 @@ public class IssueService {
                 reporterId,
                 request.assigneeId()
         );
+
+        issue.assignWorkflowStatus(initialWorkflowStatus);
 
         issue.updateAgileDetails(
                 request.epicId(),
@@ -148,6 +226,12 @@ public class IssueService {
                 null,
                 project.getProjectKey() + "-" + savedIssue.getIssueNumber()
         );
+        notificationService.notifyAssignment(
+                workspaceId,
+                projectId,
+                savedIssue.getId(),
+                reporterId,
+                savedIssue.getAssigneeId());
 
         return toResponse(savedIssue, project);
     }
@@ -184,6 +268,7 @@ public class IssueService {
 
         Long newEpicId = request.epicId();
         Long newParentIssueId = request.parentIssueId();
+        Long oldAssigneeId = issue.getAssigneeId();
         BigDecimal oldStoryPoints = issue.getStoryPoints();
         BigDecimal newStoryPoints = request.storyPoints();
         String newAcceptanceCriteria =
@@ -266,6 +351,12 @@ public class IssueService {
             if (!Objects.equals(oldStoryPoints, newStoryPoints)) {
                 recordSprintProgressEvent(issue, project, userId, "STORY_POINTS_CHANGED");
             }
+            if (!Objects.equals(oldAssigneeId, newAssigneeId)) {
+                notificationService.notifyAssignment(
+                        workspaceId, projectId, issueId, userId, newAssigneeId);
+            }
+            notificationService.notifyIssueUpdated(
+                    workspaceId, projectId, issueId, userId, "Issue details changed");
         }
 
         return toResponse(issue, project);
@@ -278,17 +369,85 @@ public class IssueService {
             Long issueId,
             Long userId,
             ChangeIssueStatusRequest request) {
+        return changeIssueStatus(
+                workspaceId, projectId, issueId, userId, request, userId, false);
+    }
 
+    @Transactional
+    public IssueResponse applyApprovedTransition(
+            Long workspaceId,
+            Long projectId,
+            Long issueId,
+            Long userId,
+            Long requestedBy,
+            String targetStatus) {
+        return changeIssueStatus(
+                workspaceId,
+                projectId,
+                issueId,
+                userId,
+                new ChangeIssueStatusRequest(targetStatus),
+                requestedBy,
+                true
+        );
+    }
+
+    private IssueResponse changeIssueStatus(
+            Long workspaceId,
+            Long projectId,
+            Long issueId,
+            Long userId,
+            ChangeIssueStatusRequest request,
+            Long policyUserId,
+            boolean approvalCompleted) {
         requireWorkspaceMembership(workspaceId, userId);
         Project project = requireProject(workspaceId, projectId);
-        Issue issue = requireIssue(projectId, issueId);
+        Issue issue = issueRepository.findByIdAndProjectIdForUpdate(
+                        issueId, projectId)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND, "Issue not found"));
 
         String oldStatus = issue.getStatus();
-        String newStatus = request.status().name();
+        String newStatus = request.status().trim().toUpperCase(Locale.ROOT);
 
-        boolean changed = !Objects.equals(oldStatus, newStatus);
+        if (!Objects.equals(oldStatus, newStatus)) {
 
-        if (changed) {
+            WorkflowStatus currentWorkflowStatus =
+                    issue.getWorkflowStatus();
+
+            WorkflowStatus targetWorkflowStatus =
+                    workflowService.getActiveStatusForProject(
+                            projectId,
+                            newStatus
+                    );
+
+            WorkflowTransition transition = workflowService.validateTransition(
+                    currentWorkflowStatus,
+                    targetWorkflowStatus
+            );
+
+            WorkspaceMembership policyMembership = membershipRepository
+                    .findByWorkspaceIdAndUserId(workspaceId, policyUserId)
+                    .orElseThrow(() -> new ResponseStatusException(
+                            HttpStatus.FORBIDDEN,
+                            "The approval requester is no longer a workspace member"
+                    ));
+
+            transitionPolicyService.validate(
+                    transition,
+                    issue,
+                    policyMembership.getRole()
+            );
+
+            if (!approvalCompleted
+                    && (transitionPolicyService.hasApprovalStages(transition)
+                    || approvalRunRepository.existsByIssueIdAndStatus(
+                            issueId, "PENDING"))) {
+                throw new ResponseStatusException(
+                        HttpStatus.CONFLICT,
+                        "This transition requires the configured approval workflow");
+            }
+
             activityService.recordActivity(
                     issue.getId(),
                     userId,
@@ -298,19 +457,23 @@ public class IssueService {
                     newStatus
             );
 
-            issue.changeStatus(newStatus);
+            issue.assignWorkflowStatus(targetWorkflowStatus);
 
             issueRepository.saveAndFlush(issue);
             entityManager.refresh(issue);
 
             recordSprintProgressEvent(
                     issue, project, userId, "STATUS_CHANGED");
+            notificationService.notifyIssueUpdated(
+                    workspaceId,
+                    projectId,
+                    issueId,
+                    userId,
+                    "Issue status changed to " + newStatus);
         }
 
         return toResponse(issue, project);
     }
-
-
         private void validateExistingChildren(
                 Long issueId,
                 String newIssueType) {
@@ -555,7 +718,11 @@ public class IssueService {
                 issue.getStoryPoints(),
                 issue.getAcceptanceCriteria(),
                 issue.getBacklogRank(),
-                issue.getSprintId()
+                issue.getSprintId(),
+                issue.getFixVersionId(),
+                issue.getAffectedVersionId(),
+                issue.getStartDate(),
+                issue.getDueDate()
         );
     }
 
@@ -575,7 +742,5 @@ public class IssueService {
                         HttpStatus.NOT_FOUND, "Project not found"));
     }
 }
-
-
 
 

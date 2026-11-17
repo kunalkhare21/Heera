@@ -267,7 +267,7 @@ public class SprintService {
         sprintRepository.save(sprint);
 
         for (Issue issue : issues) {
-            if (!"DONE".equals(issue.getStatus())) {
+            if (!isDone(issue)) {
                 changeIssueSprint(
                         issue,
                         project,
@@ -308,7 +308,7 @@ public class SprintService {
         List<SprintIssueSnapshot> completedSnapshots =
                 completionSnapshots.stream()
                         .filter(snapshot ->
-                                "DONE".equals(snapshot.getIssueStatus()))
+                                isDoneCategory(snapshot.getStatusCategory()))
                         .toList();
 
         List<Issue> liveSprintIssues =
@@ -320,7 +320,7 @@ public class SprintService {
 
         List<Issue> liveCompletedIssues =
                 liveSprintIssues.stream()
-                        .filter(issue -> "DONE".equals(issue.getStatus()))
+                        .filter(issue -> isDone(issue))
                         .toList();
 
         long completedIssueCount = sprintCompleted
@@ -529,7 +529,8 @@ public class SprintService {
                             snapshot.getStoryPoints() == null
                                     ? BigDecimal.ZERO
                                     : snapshot.getStoryPoints(),
-                            snapshot.getIssueStatus()
+                            snapshot.getIssueStatus(),
+                            snapshot.getStatusCategory()
                     )
             );
         }
@@ -575,7 +576,8 @@ public class SprintService {
                                     event.getStoryPoints() == null
                                             ? BigDecimal.ZERO
                                             : event.getStoryPoints(),
-                                    event.getIssueStatus()
+                                    event.getIssueStatus(),
+                                        event.getStatusCategory()
                             )
                     );
                 } else if ("REMOVED".equals(eventType)
@@ -591,7 +593,8 @@ public class SprintService {
                                         event.getStoryPoints() == null
                                                 ? BigDecimal.ZERO
                                                 : event.getStoryPoints(),
-                                        event.getIssueStatus()
+                                        event.getIssueStatus(),
+                                event.getStatusCategory()
                                 )
                         );
                     }
@@ -607,7 +610,7 @@ public class SprintService {
             for (ProgressIssueState state : issueStates.values()) {
                 totalScopePoints = totalScopePoints.add(state.storyPoints());
 
-                if ("DONE".equals(state.status())) {
+                if (isDoneCategory(state.statusCategory())) {
                     completedPoints = completedPoints.add(state.storyPoints());
                 } else {
                     remainingPoints = remainingPoints.add(state.storyPoints());
@@ -656,7 +659,8 @@ public class SprintService {
 
     private record ProgressIssueState(
             BigDecimal storyPoints,
-            String status) {
+            String status,
+            String statusCategory) {
     }
 
     @Transactional(readOnly = true)
@@ -922,6 +926,17 @@ public class SprintService {
         return goal == null || goal.isBlank() ? null : goal.trim();
     }
 
+    private boolean isDone(Issue issue) {
+        if (issue.getWorkflowStatus() != null) {
+            return isDoneCategory(issue.getWorkflowStatus().getCategory());
+        }
+        return "DONE".equals(issue.getStatus());
+    }
+
+    private boolean isDoneCategory(String statusCategory) {
+        return "DONE".equals(statusCategory);
+    }
+
     private SprintResponse toResponse(Sprint sprint) {
 
         long total;
@@ -933,14 +948,14 @@ public class SprintService {
 
             completed =
                     snapshotRepository
-                            .countBySprintIdAndSnapshotTypeAndIssueStatus(
+                            .countBySprintIdAndSnapshotTypeAndStatusCategory(
                                     sprint.getId(),
                                     "COMPLETED",
                                     "DONE");
         } else {
             total = issueRepository.countBySprintId(sprint.getId());
 
-            completed = issueRepository.countBySprintIdAndStatus(
+            completed = issueRepository.countBySprintIdAndWorkflowStatusCategory(
                     sprint.getId(), "DONE");
         }
 
@@ -983,9 +998,12 @@ public class SprintService {
                 issue.getStoryPoints(),
                 issue.getAcceptanceCriteria(),
                 issue.getBacklogRank(),
-                issue.getSprintId()
+                issue.getSprintId(),
+                issue.getFixVersionId(),
+                issue.getAffectedVersionId(),
+                issue.getStartDate(),
+                issue.getDueDate()
         );
     }
 }
-
 

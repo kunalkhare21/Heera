@@ -25,6 +25,9 @@ public class ProjectKanbanUserPreference {
     @Column(name = "swimlane_mode", nullable = false, length = 20)
     private String swimlaneMode = "NONE";
 
+    @Column(name = "selected_board_id")
+    private Long selectedBoardId;
+
     @Column(name = "updated_at", nullable = false,
             insertable = false, updatable = false)
     private Instant updatedAt;
@@ -54,11 +57,19 @@ public class ProjectKanbanUserPreference {
         return swimlaneMode;
     }
 
+    public Long getSelectedBoardId() {
+        return selectedBoardId;
+    }
+
     public Instant getUpdatedAt() {
         return updatedAt;
     }
 
     public void updateSwimlaneMode(String swimlaneMode) {
         this.swimlaneMode = swimlaneMode;
+    }
+
+    public void selectBoard(Long boardId) {
+        this.selectedBoardId = boardId;
     }
 }

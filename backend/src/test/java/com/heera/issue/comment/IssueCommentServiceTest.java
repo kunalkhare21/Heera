@@ -4,8 +4,10 @@ package com.heera.issue.comment;
 import com.heera.issue.Issue;
 import com.heera.issue.IssueRepository;
 import com.heera.issue.activity.IssueActivityService;
+import com.heera.issue.attachment.IssueAttachmentService;
 import com.heera.issue.comment.dto.CommentResponse;
 import com.heera.issue.comment.dto.CreateCommentRequest;
+import com.heera.notification.NotificationService;
 import com.heera.project.Project;
 import com.heera.project.ProjectRepository;
 import com.heera.user.User;
@@ -59,6 +61,12 @@ class IssueCommentServiceTest {
     private IssueActivityService activityService;
 
     @Mock
+    private NotificationService notificationService;
+
+    @Mock
+    private IssueAttachmentService attachmentService;
+
+    @Mock
     private EntityManager entityManager;
 
     private IssueCommentService service;
@@ -80,6 +88,8 @@ class IssueCommentServiceTest {
                 membershipRepository,
                 userRepository,
                 activityService,
+                notificationService,
+                attachmentService,
                 entityManager
         );
     }
@@ -151,6 +161,15 @@ class IssueCommentServiceTest {
                 null,
                 "Comment #101"
         );
+        verify(notificationService).notifyMentionedUsers(
+                workspaceId,
+                projectId,
+                issueId,
+                userId,
+                "This is a test comment.",
+                List.of());
+        verify(notificationService).notifyComment(
+                workspaceId, projectId, issueId, userId);
     }
 
     @Test
@@ -228,6 +247,13 @@ class IssueCommentServiceTest {
                 "Old comment",
                 "Updated comment"
         );
+        verify(notificationService).notifyMentionedUsers(
+                workspaceId,
+                projectId,
+                issueId,
+                userId,
+                "Updated comment",
+                List.of());
     }
 
     @Test
@@ -253,6 +279,8 @@ class IssueCommentServiceTest {
 
         verify(commentRepository).delete(comment);
         verify(commentRepository).flush();
+        verify(attachmentService).deleteCommentAttachments(
+                workspaceId, projectId, issueId, 101L, userId);
 
         verify(issueRepository).touchUpdatedAt(issueId);
         verify(entityManager).refresh(parentIssue);

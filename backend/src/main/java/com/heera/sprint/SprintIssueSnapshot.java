@@ -1,6 +1,7 @@
 package com.heera.sprint;
 
 import com.heera.issue.Issue;
+import com.heera.workflow.WorkflowStatus;
 import jakarta.persistence.*;
 
 import java.math.BigDecimal;
@@ -53,6 +54,9 @@ public class SprintIssueSnapshot {
     @Column(name = "issue_status", nullable = false, length = 20)
     private String issueStatus;
 
+    @Column(name = "status_category", nullable = false, length = 20)
+    private String statusCategory;
+
     @Column(name = "story_points", precision = 6, scale = 2)
     private BigDecimal storyPoints;
 
@@ -81,56 +85,38 @@ public class SprintIssueSnapshot {
         this.issueType = issue.getIssueType();
         this.priority = issue.getPriority();
         this.issueStatus = issue.getStatus();
+        this.statusCategory = resolveStatusCategory(issue);
         this.storyPoints = issue.getStoryPoints();
         this.assigneeId = issue.getAssigneeId();
         this.snapshotType = snapshotType;
     }
 
-    public Long getId() {
-        return id;
+    private String resolveStatusCategory(Issue issue) {
+        WorkflowStatus workflowStatus = issue.getWorkflowStatus();
+
+        if (workflowStatus != null
+                && workflowStatus.getCategory() != null) {
+            return workflowStatus.getCategory();
+        }
+
+        return switch (issue.getStatus()) {
+            case "DONE" -> "DONE";
+            case "IN_PROGRESS", "IN_REVIEW" -> "IN_PROGRESS";
+            default -> "TODO";
+        };
     }
 
-    public Long getSprintId() {
-        return sprintId;
-    }
-
-    public Long getIssueId() {
-        return issueId;
-    }
-
-    public String getIssueKey() {
-        return issueKey;
-    }
-
-    public String getSummary() {
-        return summary;
-    }
-
-    public String getIssueType() {
-        return issueType;
-    }
-
-    public String getPriority() {
-        return priority;
-    }
-
-    public String getIssueStatus() {
-        return issueStatus;
-    }
-
-    public BigDecimal getStoryPoints() {
-        return storyPoints;
-    }
-
-    public Long getAssigneeId() {
-        return assigneeId;
-    }
-
-    public String getSnapshotType() {
-        return snapshotType;
-    }
-
-    public Instant getSnapshotAt() {
-        return snapshotAt;
-    }
+    public Long getId() { return id; }
+    public Long getSprintId() { return sprintId; }
+    public Long getIssueId() { return issueId; }
+    public String getIssueKey() { return issueKey; }
+    public String getSummary() { return summary; }
+    public String getIssueType() { return issueType; }
+    public String getPriority() { return priority; }
+    public String getIssueStatus() { return issueStatus; }
+    public String getStatusCategory() { return statusCategory; }
+    public BigDecimal getStoryPoints() { return storyPoints; }
+    public Long getAssigneeId() { return assigneeId; }
+    public String getSnapshotType() { return snapshotType; }
+    public Instant getSnapshotAt() { return snapshotAt; }
 }

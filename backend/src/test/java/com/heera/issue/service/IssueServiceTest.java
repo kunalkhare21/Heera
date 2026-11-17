@@ -1,7 +1,8 @@
-﻿package com.heera.issue.service;
+package com.heera.issue.service;
 
 import jakarta.persistence.EntityManager;
 import com.heera.issue.activity.IssueActivityService;
+import com.heera.notification.NotificationService;
 import com.heera.issue.Issue;
 import com.heera.issue.IssueRepository;
 import com.heera.issue.dto.ChangeIssueStatusRequest;
@@ -19,6 +20,10 @@ import com.heera.workspace.WorkspaceRepository;
 import com.heera.workspace.WorkspaceAdminPermissionRepository;
 import com.heera.workspace.WorkspaceMembership;
 import com.heera.workspace.WorkspaceAdminPermission;
+import com.heera.workflow.WorkflowStatus;
+import com.heera.workflow.WorkflowApprovalRunRepository;
+import com.heera.workflow.service.WorkflowService;
+import com.heera.workflow.service.WorkflowTransitionPolicyService;
 
 
 import org.junit.jupiter.api.BeforeEach;
@@ -73,6 +78,18 @@ class IssueServiceTest {
     @Mock
     private SprintIssueHistoryRepository sprintHistoryRepository;
 
+    @Mock
+    private WorkflowService workflowService;
+
+    @Mock
+    private WorkflowTransitionPolicyService transitionPolicyService;
+
+    @Mock
+    private WorkflowApprovalRunRepository approvalRunRepository;
+
+    @Mock
+    private NotificationService notificationService;
+
     private IssueService service;
 
     @BeforeEach
@@ -87,7 +104,11 @@ class IssueServiceTest {
                 activityService,
                 entityManager,
                 sprintRepository,
-                sprintHistoryRepository
+                sprintHistoryRepository,
+                workflowService,
+                transitionPolicyService,
+                approvalRunRepository,
+                notificationService
         );
     }
 
@@ -111,6 +132,11 @@ class IssueServiceTest {
 
         when(issueRepository.save(any(Issue.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
+
+        WorkflowStatus initialStatus = mock(WorkflowStatus.class);
+        when(initialStatus.getStatusKey()).thenReturn("OPEN");
+        when(workflowService.getInitialStatusForProject(projectId))
+                .thenReturn(initialStatus);
 
         CreateIssueRequest request = new CreateIssueRequest(
                 " Verify Issues API ",
@@ -295,16 +321,36 @@ class IssueServiceTest {
                 "TASK", "OPEN", "MEDIUM", 1L, null);
         ReflectionTestUtils.setField(issue, "id", issueId);
 
+        WorkflowStatus openStatus = new WorkflowStatus(
+                10L, "OPEN", "Open", "TODO", 1, true, true);
+        WorkflowStatus inProgressStatus = new WorkflowStatus(
+                10L, "IN_PROGRESS", "In Progress", "IN_PROGRESS", 2, false, true);
+
+        issue.assignWorkflowStatus(openStatus);
+
+        when(workflowService.getActiveStatusForProject(projectId, "IN_PROGRESS"))
+                .thenReturn(inProgressStatus);
+
+        com.heera.workflow.WorkflowTransition transition =
+                mock(com.heera.workflow.WorkflowTransition.class);
+        when(workflowService.validateTransition(openStatus, inProgressStatus))
+                .thenReturn(transition);
+
+        WorkspaceMembership actorMembership = mock(WorkspaceMembership.class);
+        when(actorMembership.getRole()).thenReturn("OWNER");
+        when(membershipRepository.findByWorkspaceIdAndUserId(workspaceId, userId))
+                .thenReturn(Optional.of(actorMembership));
+
         when(workspaceRepository.existsById(workspaceId)).thenReturn(true);
         when(membershipRepository.existsByWorkspaceIdAndUserId(
                 workspaceId, userId)).thenReturn(true);
         when(projectRepository.findByIdAndWorkspaceId(
                 projectId, workspaceId)).thenReturn(Optional.of(project));
-        when(issueRepository.findByIdAndProjectId(
+        when(issueRepository.findByIdAndProjectIdForUpdate(
                 issueId, projectId)).thenReturn(Optional.of(issue));
 
         ChangeIssueStatusRequest request =
-                new ChangeIssueStatusRequest(IssueStatus.IN_PROGRESS);
+                new ChangeIssueStatusRequest("IN_PROGRESS");
 
         IssueResponse response = service.changeIssueStatus(
                 workspaceId, projectId, issueId, userId, request);

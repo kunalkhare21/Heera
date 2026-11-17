@@ -26,11 +26,114 @@ export type Project = {
   workspaceId: number;
 };
 
-export type IssueStatus =
-  | 'OPEN'
-  | 'IN_PROGRESS'
-  | 'IN_REVIEW'
-  | 'DONE';
+export type IssueStatus = string;
+
+export type WorkflowCategory = 'TODO' | 'IN_PROGRESS' | 'DONE';
+
+export type WorkflowStatus = {
+  id: number;
+  statusKey: string;
+  name: string;
+  category: WorkflowCategory;
+  position: number;
+  initial: boolean;
+  active: boolean;
+  createdAt: string;
+};
+
+export type WorkflowTransition = {
+  id: number;
+  fromStatusId: number;
+  toStatusId: number;
+  name: string;
+  enabled: boolean;
+  createdAt: string;
+  rules: WorkflowTransitionRules | null;
+};
+
+export type WorkflowConfiguration = {
+  workflowId: number;
+  projectId: number;
+  name: string;
+  description: string | null;
+  defaultWorkflow: boolean;
+  statuses: WorkflowStatus[];
+  transitions: WorkflowTransition[];
+};
+
+export type CreateWorkflowStatusRequest = {
+  statusKey: string;
+  name: string;
+  category: WorkflowCategory;
+  position: number;
+  initial: boolean;
+};
+
+export type UpdateWorkflowStatusRequest = {
+  name: string;
+  category: WorkflowCategory;
+  position: number;
+};
+
+export type WorkflowTransitionRequest = {
+  fromStatusId: number;
+  toStatusId: number;
+  name: string;
+  enabled: boolean;
+};
+export type WorkflowTransitionRulesRequest = {
+  allowedRoles: string[];
+  conditions: string[];
+  validators: string[];
+  requireAssignee: boolean;
+  requireAcceptanceCriteria: boolean;
+  requireStoryPoints: boolean;
+  approvalStages: WorkflowApprovalStage[];
+};
+
+export type WorkflowApprovalStage = {
+  stageOrder: number;
+  name: string;
+  approverRole: string | null;
+  approverUserId: number | null;
+};
+
+export type WorkflowTransitionRules = WorkflowTransitionRulesRequest & {
+  id: number;
+  transitionId: number;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type WorkflowApprovalStep = {
+  id: number;
+  stageOrder: number;
+  stageName: string;
+  approverRole: string | null;
+  approverUserId: number | null;
+  approverName: string | null;
+  status: 'NOT_STARTED' | 'PENDING' | 'APPROVED' | 'REJECTED';
+  actedBy: number | null;
+  actedByName: string | null;
+  comment: string | null;
+  actedAt: string | null;
+  canCurrentUserAct: boolean;
+};
+
+export type WorkflowApprovalRun = {
+  id: number;
+  issueId: number;
+  transitionName: string;
+  fromStatusKey: string;
+  toStatusKey: string;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  currentStageOrder: number;
+  requestedBy: number;
+  requesterName: string;
+  createdAt: string;
+  completedAt: string | null;
+  steps: WorkflowApprovalStep[];
+};
 
 
 export type Issue = {
@@ -52,6 +155,21 @@ export type Issue = {
   acceptanceCriteria: string | null;
   backlogRank: string | null;
   sprintId: number | null;
+  fixVersionId: number | null;
+  affectedVersionId: number | null;
+  startDate: string | null;
+  dueDate: string | null;
+};
+
+export type IssueWorklog = {
+  id: number;
+  projectId: number;
+  issueId: number;
+  userId: number;
+  minutesSpent: number;
+  comment: string | null;
+  createdAt: string;
+  updatedAt: string;
 };
 
 export type WorkspaceMember = {
@@ -106,6 +224,7 @@ export type IssueComment = {
   content: string;
   createdAt: string;
   updatedAt: string;
+  attachments?: IssueAttachment[];
 };
 
 export type IssueActivity = {
@@ -118,6 +237,147 @@ export type IssueActivity = {
   oldValue: string | null;
   newValue: string | null;
   createdAt: string;
+};
+
+export type IssueAttachment = {
+  id: number;
+  issueId: number;
+  commentId: number | null;
+  uploaderId: number;
+  uploaderName: string;
+  fileName: string;
+  contentType: string;
+  fileSize: number;
+  createdAt: string;
+  downloadUrl: string;
+};
+
+export type IssueWatcher = {
+  userId: number;
+  fullName: string;
+  email: string;
+  watching: boolean;
+};
+
+export type Notification = {
+  id: number;
+  workspaceId: number;
+  issueId: number | null;
+  projectId: number | null;
+  actorUserId: number | null;
+  actorName: string;
+  type: string;
+  title: string;
+  message: string;
+  read: boolean;
+  createdAt: string;
+  readAt: string | null;
+};
+
+export type NotificationPreferences = {
+  workspaceId: number;
+  userId: number;
+  mentionsEnabled: boolean;
+  commentsEnabled: boolean;
+  assignmentsEnabled: boolean;
+  issueUpdatesEnabled: boolean;
+  workflowApprovalsEnabled: boolean;
+  emailEnabled: boolean;
+  emailDeliveryAvailable: boolean;
+  updatedAt: string | null;
+};
+
+export type WorkloadMemberSummary = {
+  userId: number;
+  fullName: string;
+  email: string;
+  role: string;
+  assignedIssueCount: number;
+  storyPoints: number;
+  estimatedMinutes: number;
+  completedIssueCount: number;
+  blockedIssueCount: number;
+  overdueIssueCount: number;
+  loadPercent: number;
+  workloadStatus: 'OVERLOADED' | 'BALANCED' | 'UNDERUTILIZED';
+};
+
+export type WorkloadOverview = {
+  workspaceId: number;
+  projectId: number | null;
+  sprintId: number | null;
+  memberId: number | null;
+  periodLabel: string;
+  totalMembers: number;
+  totalIssues: number;
+  totalStoryPoints: number;
+  totalEstimatedMinutes: number;
+  capacityMinutes: number;
+  teamUtilizationPercent: number;
+  overdueIssues: number;
+  blockedIssues: number;
+  members: WorkloadMemberSummary[];
+  overloadedMembers: WorkloadMemberSummary[];
+  underutilizedMembers: WorkloadMemberSummary[];
+};
+
+export type ReleaseVersion = {
+  id: number;
+  projectId: number;
+  name: string;
+  version: string;
+  description: string | null;
+  releaseDate: string | null;
+  status: 'UNRELEASED' | 'RELEASED';
+  issueCount: number;
+  completedIssueCount: number;
+  remainingIssueCount: number;
+  overdueIssueCount: number;
+  completedStoryPoints: number;
+  remainingStoryPoints: number;
+  createdAt: string | null;
+  updatedAt: string | null;
+};
+
+export type EpicRoadmapItem = {
+  epicId: number;
+  issueKey: string;
+  summary: string;
+  startDate: string | null;
+  dueDate: string | null;
+  issueCount: number;
+  completedIssueCount: number;
+  totalStoryPoints: number;
+  completedStoryPoints: number;
+};
+
+export type IssueDependency = {
+  id: number;
+  issueId: number;
+  linkedIssueId: number;
+  linkType: 'BLOCKS' | 'BLOCKED_BY' | 'RELATES_TO';
+  linkedIssueKey: string;
+  linkedIssueSummary: string;
+  linkedIssueStatus: string;
+  createdAt: string | null;
+};
+
+export type SprintCapacityMember = {
+  userId: number;
+  fullName: string;
+  email: string;
+  capacityPoints: number | null;
+  assignedStoryPoints: number;
+  remainingPoints: number | null;
+  overCapacity: boolean;
+};
+
+export type SprintCapacity = {
+  sprintId: number;
+  sprintName: string;
+  totalCapacityPoints: number;
+  totalAssignedStoryPoints: number;
+  members: SprintCapacityMember[];
 };
 
 export type SprintStatus = 'FUTURE' | 'ACTIVE' | 'COMPLETED';
@@ -205,6 +465,52 @@ export type KanbanSettings = {
   wipDone: number | null;
   swimlaneMode: SwimlaneMode;
 };
+export type KanbanBoardFilters = {
+  query: string;
+  statusKeys: string[];
+  priorities: string[];
+  issueTypes: string[];
+  assigneeId: number | null;
+  sprintId: number | null;
+};
+export type KanbanBoardColumn = {
+  statusId: number;
+  statusKey: string;
+  title: string;
+  position: number;
+};
+export type KanbanBoard = {
+  id: number;
+  projectId: number;
+  name: string;
+  description: string | null;
+  visibility: 'PRIVATE' | 'SHARED';
+  createdBy: number | null;
+  filters: KanbanBoardFilters;
+  columns: KanbanBoardColumn[];
+  wipLimits: Record<string, number>;
+  wipPolicy: 'WARNING' | 'BLOCK';
+  canManage: boolean;
+  createdAt: string;
+  updatedAt: string;
+};
+export type KanbanBoardList = {
+  boards: KanbanBoard[];
+  selectedBoardId: number;
+};
+export type KanbanBoardRequest = {
+  name: string;
+  description: string | null;
+  visibility: 'PRIVATE' | 'SHARED';
+  filters: KanbanBoardFilters;
+  columns: Array<{
+    statusId: number;
+    title: string;
+    position: number;
+  }>;
+  wipLimits: Record<string, number>;
+  wipPolicy: 'WARNING' | 'BLOCK';
+};
 export type SprintRequest = {
   name: string;
   goal?: string | null;
@@ -216,8 +522,32 @@ const TOKEN_KEY = 'heera_access_token';
 const USER_KEY = 'heera_user';
 const WORKSPACE_KEY = 'heera_workspace';
 
+function getJwtExpiration(token: string): number | null {
+  try {
+    const payload = token.split('.')[1];
+    if (!payload) return null;
+
+    const base64 = payload.replace(/-/g, '+').replace(/_/g, '/');
+    const decoded = JSON.parse(atob(base64)) as { exp?: number };
+
+    return typeof decoded.exp === 'number' ? decoded.exp : null;
+  } catch {
+    return null;
+  }
+}
+
 export function getToken(): string | null {
-  return localStorage.getItem(TOKEN_KEY);
+  const token = localStorage.getItem(TOKEN_KEY);
+  if (!token) return null;
+
+  const expiration = getJwtExpiration(token);
+
+  if (!expiration || expiration * 1000 <= Date.now()) {
+    clearSession();
+    return null;
+  }
+
+  return token;
 }
 
 export function getStoredUser(): AuthUser | null {
@@ -303,10 +633,12 @@ async function request<T>(
 ): Promise<T> {
   const token = getToken();
 
+  const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData;
+
   const response = await fetch(`${API_BASE_URL}${path}`, {
     ...options,
     headers: {
-      ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+      ...(!isFormData && options.body ? { 'Content-Type': 'application/json' } : {}),
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...options.headers,
     },
@@ -330,8 +662,12 @@ async function request<T>(
       }
     }
 
-    if (response.status === 401) {
-      clearSession();
+    if (response.status === 401 && token) {
+      const expiration = getJwtExpiration(token);
+
+      if (!expiration || expiration * 1000 <= Date.now()) {
+        clearSession();
+      }
     }
 
     throw new Error(message);
@@ -346,6 +682,31 @@ async function request<T>(
   } catch {
     throw new Error('Server returned an invalid JSON response.');
   }
+}
+
+async function requestBlob(path: string): Promise<Blob> {
+  const token = getToken();
+  const response = await fetch(`${API_BASE_URL}${path}`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  if (!response.ok) {
+    const body = await response.text();
+    let message = `Request failed (${response.status})`;
+    if (body.trim()) {
+      try {
+        const data = JSON.parse(body) as { message?: string; detail?: string };
+        message = data.message || data.detail || message;
+      } catch {
+        message = body;
+      }
+    }
+    if (response.status === 401 && token) {
+      const expiration = getJwtExpiration(token);
+      if (!expiration || expiration * 1000 <= Date.now()) clearSession();
+    }
+    throw new Error(message);
+  }
+  return response.blob();
 }
 
 export const api = {
@@ -485,6 +846,61 @@ export const api = {
     );
   },
 
+  searchIssues(
+    workspaceId: number,
+    projectId: number,
+    filters: {
+      query?: string;
+      status?: string;
+      priority?: string;
+      issueType?: string;
+    } = {}
+  ) {
+    const params = new URLSearchParams();
+
+    if (filters.query) params.set('query', filters.query);
+    if (filters.status) params.set('status', filters.status);
+    if (filters.priority) params.set('priority', filters.priority);
+    if (filters.issueType) params.set('issueType', filters.issueType);
+
+    return request<Issue[]>(
+      `/workspaces/${workspaceId}/projects/${projectId}/issues/search${params.size ? `?${params.toString()}` : ''}`
+    );
+  },
+
+  exportIssuesCsv(
+    workspaceId: number,
+    projectId: number,
+    filters: {
+      query?: string;
+      status?: string;
+      priority?: string;
+      issueType?: string;
+    } = {}
+  ) {
+    const params = new URLSearchParams();
+
+    if (filters.query) params.set('query', filters.query);
+    if (filters.status) params.set('status', filters.status);
+    if (filters.priority) params.set('priority', filters.priority);
+    if (filters.issueType) params.set('issueType', filters.issueType);
+
+    const token = getToken();
+    const queryString = params.size ? `?${params.toString()}` : '';
+
+    return fetch(`${API_BASE_URL}/workspaces/${workspaceId}/projects/${projectId}/issues/export${queryString}`, {
+      headers: {
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+    }).then(async (response) => {
+      if (!response.ok) {
+        const text = await response.text();
+        throw new Error(text || 'Could not export issues.');
+      }
+      return response.text();
+    });
+  },
+
   createIssue(
     workspaceId: number,
     projectId: number,
@@ -566,13 +982,14 @@ export const api = {
     workspaceId: number,
     projectId: number,
     issueId: number,
-    content: string
+    content: string,
+    mentionedUserIds: number[] = []
   ) {
     return request<IssueComment>(
       `/workspaces/${workspaceId}/projects/${projectId}/issues/${issueId}/comments`,
       {
         method: 'POST',
-        body: JSON.stringify({ content }),
+        body: JSON.stringify({ content, mentionedUserIds }),
       }
     );
   },
@@ -614,7 +1031,399 @@ export const api = {
       `/workspaces/${workspaceId}/projects/${projectId}/issues/${issueId}/activity`
     );
   },
-    listSprints(workspaceId: number, projectId: number) {
+
+  listIssueAttachments(
+    workspaceId: number,
+    projectId: number,
+    issueId: number
+  ) {
+    return request<IssueAttachment[]>(
+      `/workspaces/${workspaceId}/projects/${projectId}/issues/${issueId}/attachments`
+    );
+  },
+
+  listCommentAttachments(
+    workspaceId: number,
+    projectId: number,
+    issueId: number,
+    commentId: number
+  ) {
+    return request<IssueAttachment[]>(
+      `/workspaces/${workspaceId}/projects/${projectId}/issues/${issueId}/comments/${commentId}/attachments`
+    );
+  },
+
+  uploadCommentAttachment(
+    workspaceId: number,
+    projectId: number,
+    issueId: number,
+    commentId: number,
+    file: File
+  ) {
+    const formData = new FormData();
+    formData.append('file', file);
+    return request<IssueAttachment>(
+      `/workspaces/${workspaceId}/projects/${projectId}/issues/${issueId}/comments/${commentId}/attachments`,
+      { method: 'POST', body: formData }
+    );
+  },
+
+  listIssueWorklogs(
+    workspaceId: number,
+    projectId: number,
+    issueId: number
+  ) {
+    return request<IssueWorklog[]>(
+      `/workspaces/${workspaceId}/projects/${projectId}/issues/${issueId}/worklogs`
+    );
+  },
+
+  createIssueWorklog(
+    workspaceId: number,
+    projectId: number,
+    issueId: number,
+    data: {
+      minutesSpent: number;
+      comment?: string | null;
+    }
+  ) {
+    return request<IssueWorklog>(
+      `/workspaces/${workspaceId}/projects/${projectId}/issues/${issueId}/worklogs`,
+      {
+        method: 'POST',
+        body: JSON.stringify(data),
+      }
+    );
+  },
+
+  updateIssueWorklog(
+    workspaceId: number,
+    projectId: number,
+    issueId: number,
+    worklogId: number,
+    data: {
+      minutesSpent: number;
+      comment?: string | null;
+    }
+  ) {
+    return request<IssueWorklog>(
+      `/workspaces/${workspaceId}/projects/${projectId}/issues/${issueId}/worklogs/${worklogId}`,
+      {
+        method: 'PUT',
+        body: JSON.stringify(data),
+      }
+    );
+  },
+
+  deleteIssueWorklog(
+    workspaceId: number,
+    projectId: number,
+    issueId: number,
+    worklogId: number
+  ) {
+    return request<void>(
+      `/workspaces/${workspaceId}/projects/${projectId}/issues/${issueId}/worklogs/${worklogId}`,
+      { method: 'DELETE' }
+    );
+  },
+
+  uploadIssueAttachment(
+    workspaceId: number,
+    projectId: number,
+    issueId: number,
+    file: File
+  ) {
+    const formData = new FormData();
+    formData.append('file', file);
+
+    return request<IssueAttachment>(
+      `/workspaces/${workspaceId}/projects/${projectId}/issues/${issueId}/attachments`,
+      {
+        method: 'POST',
+        body: formData,
+      }
+    );
+  },
+
+  deleteIssueAttachment(
+    workspaceId: number,
+    projectId: number,
+    issueId: number,
+    attachmentId: number
+  ) {
+    return request<void>(
+      `/workspaces/${workspaceId}/projects/${projectId}/issues/${issueId}/attachments/${attachmentId}`,
+      { method: 'DELETE' }
+    );
+  },
+
+  downloadIssueAttachment(
+    workspaceId: number,
+    projectId: number,
+    issueId: number,
+    attachmentId: number
+  ) {
+    return requestBlob(
+      `/workspaces/${workspaceId}/projects/${projectId}/issues/${issueId}/attachments/${attachmentId}/download`
+    );
+  },
+
+  downloadCommentAttachment(
+    workspaceId: number,
+    projectId: number,
+    issueId: number,
+    commentId: number,
+    attachmentId: number
+  ) {
+    return requestBlob(
+      `/workspaces/${workspaceId}/projects/${projectId}/issues/${issueId}/comments/${commentId}/attachments/${attachmentId}/download`
+    );
+  },
+
+  deleteCommentAttachment(
+    workspaceId: number,
+    projectId: number,
+    issueId: number,
+    commentId: number,
+    attachmentId: number
+  ) {
+    return request<void>(
+      `/workspaces/${workspaceId}/projects/${projectId}/issues/${issueId}/comments/${commentId}/attachments/${attachmentId}`,
+      { method: 'DELETE' }
+    );
+  },
+
+  listIssueWatchers(
+    workspaceId: number,
+    projectId: number,
+    issueId: number
+  ) {
+    return request<IssueWatcher[]>(
+      `/workspaces/${workspaceId}/projects/${projectId}/issues/${issueId}/watchers`
+    );
+  },
+
+  toggleIssueWatch(
+    workspaceId: number,
+    projectId: number,
+    issueId: number
+  ) {
+    return request<IssueWatcher>(
+      `/workspaces/${workspaceId}/projects/${projectId}/issues/${issueId}/watchers/toggle`,
+      { method: 'POST' }
+    );
+  },
+
+  listNotifications(workspaceId: number) {
+    return request<Notification[]>(`/workspaces/${workspaceId}/notifications`);
+  },
+
+  getNotificationPreferences(workspaceId: number) {
+    return request<NotificationPreferences>(
+      `/workspaces/${workspaceId}/notification-preferences`
+    );
+  },
+
+  updateNotificationPreferences(
+    workspaceId: number,
+    preferences: Pick<
+      NotificationPreferences,
+      'mentionsEnabled' | 'commentsEnabled' | 'assignmentsEnabled' |
+      'issueUpdatesEnabled' | 'workflowApprovalsEnabled' | 'emailEnabled'
+    >
+  ) {
+    return request<NotificationPreferences>(
+      `/workspaces/${workspaceId}/notification-preferences`,
+      { method: 'PUT', body: JSON.stringify(preferences) }
+    );
+  },
+
+  getWorkloadOverview(
+    workspaceId: number,
+    filters: {
+      projectId?: number | null;
+      sprintId?: number | null;
+      memberId?: number | null;
+      fromDate?: string | null;
+      toDate?: string | null;
+    } = {}
+  ) {
+    const params = new URLSearchParams();
+
+    if (filters.projectId != null) params.set('projectId', String(filters.projectId));
+    if (filters.sprintId != null) params.set('sprintId', String(filters.sprintId));
+    if (filters.memberId != null) params.set('memberId', String(filters.memberId));
+    if (filters.fromDate) params.set('fromDate', filters.fromDate);
+    if (filters.toDate) params.set('toDate', filters.toDate);
+
+    return request<WorkloadOverview>(
+      `/workspaces/${workspaceId}/workload${params.size ? `?${params.toString()}` : ''}`
+    );
+  },
+
+  markNotificationRead(workspaceId: number, notificationId: number) {
+    return request<void>(`/workspaces/${workspaceId}/notifications/${notificationId}/read`, {
+      method: 'POST',
+    });
+  },
+
+  markNotificationUnread(workspaceId: number, notificationId: number) {
+    return request<void>(
+      `/workspaces/${workspaceId}/notifications/${notificationId}/unread`,
+      { method: 'POST' }
+    );
+  },
+
+  markAllNotificationsRead(workspaceId: number) {
+    return request<void>(
+      `/workspaces/${workspaceId}/notifications/read-all`,
+      { method: 'POST' }
+    );
+  },
+
+  listReleaseVersions(workspaceId: number, projectId: number) {
+    return request<ReleaseVersion[]>(
+      `/workspaces/${workspaceId}/projects/${projectId}/planning/versions`
+    );
+  },
+
+  createReleaseVersion(
+    workspaceId: number,
+    projectId: number,
+    data: {
+      name: string;
+      version: string;
+      description?: string | null;
+      releaseDate?: string | null;
+      status?: ReleaseVersion['status'];
+    }
+  ) {
+    return request<ReleaseVersion>(
+      `/workspaces/${workspaceId}/projects/${projectId}/planning/versions`,
+      { method: 'POST', body: JSON.stringify(data) }
+    );
+  },
+
+  updateReleaseVersion(
+    workspaceId: number,
+    projectId: number,
+    versionId: number,
+    data: {
+      name: string;
+      version: string;
+      description?: string | null;
+      releaseDate?: string | null;
+      status?: ReleaseVersion['status'];
+    }
+  ) {
+    return request<ReleaseVersion>(
+      `/workspaces/${workspaceId}/projects/${projectId}/planning/versions/${versionId}`,
+      { method: 'PUT', body: JSON.stringify(data) }
+    );
+  },
+
+  deleteReleaseVersion(workspaceId: number, projectId: number, versionId: number) {
+    return request<void>(
+      `/workspaces/${workspaceId}/projects/${projectId}/planning/versions/${versionId}`,
+      { method: 'DELETE' }
+    );
+  },
+
+  getEpicRoadmap(workspaceId: number, projectId: number) {
+    return request<EpicRoadmapItem[]>(
+      `/workspaces/${workspaceId}/projects/${projectId}/planning/roadmap`
+    );
+  },
+
+  getPlanningIssues(
+    workspaceId: number,
+    projectId: number,
+    filters: {
+      epicId?: number | null;
+      sprintId?: number | null;
+      releaseId?: number | null;
+      status?: string;
+    } = {}
+  ) {
+    const params = new URLSearchParams();
+    if (filters.epicId != null) params.set('epicId', String(filters.epicId));
+    if (filters.sprintId != null) params.set('sprintId', String(filters.sprintId));
+    if (filters.releaseId != null) params.set('releaseId', String(filters.releaseId));
+    if (filters.status) params.set('status', filters.status);
+    return request<Issue[]>(
+      `/workspaces/${workspaceId}/projects/${projectId}/planning/issues${params.size ? `?${params.toString()}` : ''}`
+    );
+  },
+
+  reorderBacklog(workspaceId: number, projectId: number, issueIds: number[]) {
+    return request<Issue[]>(
+      `/workspaces/${workspaceId}/projects/${projectId}/planning/backlog/order`,
+      { method: 'PUT', body: JSON.stringify({ issueIds }) }
+    );
+  },
+
+  updateIssuePlanning(
+    workspaceId: number,
+    projectId: number,
+    issueId: number,
+    data: {
+      fixVersionId: number | null;
+      affectedVersionId: number | null;
+      startDate: string | null;
+      dueDate: string | null;
+    }
+  ) {
+    return request<Issue>(
+      `/workspaces/${workspaceId}/projects/${projectId}/planning/issues/${issueId}`,
+      { method: 'PUT', body: JSON.stringify(data) }
+    );
+  },
+
+  listIssueDependencies(workspaceId: number, projectId: number, issueId: number) {
+    return request<IssueDependency[]>(
+      `/workspaces/${workspaceId}/projects/${projectId}/planning/issues/${issueId}/dependencies`
+    );
+  },
+
+  createIssueDependency(
+    workspaceId: number,
+    projectId: number,
+    issueId: number,
+    linkedIssueId: number,
+    linkType: IssueDependency['linkType']
+  ) {
+    return request<IssueDependency>(
+      `/workspaces/${workspaceId}/projects/${projectId}/planning/issues/${issueId}/dependencies`,
+      { method: 'POST', body: JSON.stringify({ linkedIssueId, linkType }) }
+    );
+  },
+
+  deleteIssueDependency(workspaceId: number, projectId: number, dependencyId: number) {
+    return request<void>(
+      `/workspaces/${workspaceId}/projects/${projectId}/planning/dependencies/${dependencyId}`,
+      { method: 'DELETE' }
+    );
+  },
+
+  getSprintCapacity(workspaceId: number, projectId: number, sprintId: number) {
+    return request<SprintCapacity>(
+      `/workspaces/${workspaceId}/projects/${projectId}/planning/sprints/${sprintId}/capacity`
+    );
+  },
+
+  updateSprintCapacity(
+    workspaceId: number,
+    projectId: number,
+    sprintId: number,
+    members: Array<{ userId: number; capacityPoints: number }>
+  ) {
+    return request<SprintCapacity>(
+      `/workspaces/${workspaceId}/projects/${projectId}/planning/sprints/${sprintId}/capacity`,
+      { method: 'PUT', body: JSON.stringify({ members }) }
+    );
+  },
+
+  listSprints(workspaceId: number, projectId: number) {
     return request<Sprint[]>(
       `/workspaces/${workspaceId}/projects/${projectId}/sprints`
     );
@@ -691,6 +1500,149 @@ export const api = {
       `/workspaces/${workspaceId}/projects/${projectId}/sprints/${sprintId}/report`
     );
   },
+  getWorkflowConfiguration(workspaceId: number, projectId: number) {
+    return request<WorkflowConfiguration>(
+      `/workspaces/${workspaceId}/projects/${projectId}/workflow`
+    );
+  },
+
+  createWorkflowStatus(
+    workspaceId: number,
+    projectId: number,
+    data: CreateWorkflowStatusRequest
+  ) {
+    return request<WorkflowStatus>(
+      `/workspaces/${workspaceId}/projects/${projectId}/workflow/statuses`,
+      {
+        method: 'POST',
+        body: JSON.stringify(data),
+      }
+    );
+  },
+
+  updateWorkflowStatus(
+    workspaceId: number,
+    projectId: number,
+    statusId: number,
+    data: UpdateWorkflowStatusRequest
+  ) {
+    return request<WorkflowStatus>(
+      `/workspaces/${workspaceId}/projects/${projectId}/workflow/statuses/${statusId}`,
+      {
+        method: 'PUT',
+        body: JSON.stringify(data),
+      }
+    );
+  },
+
+  setWorkflowStatusActive(
+    workspaceId: number,
+    projectId: number,
+    statusId: number,
+    active: boolean
+  ) {
+    return request<WorkflowStatus>(
+      `/workspaces/${workspaceId}/projects/${projectId}/workflow/statuses/${statusId}/active`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ active }),
+      }
+    );
+  },
+
+  setInitialWorkflowStatus(
+    workspaceId: number,
+    projectId: number,
+    statusId: number
+  ) {
+    return request<WorkflowStatus>(
+      `/workspaces/${workspaceId}/projects/${projectId}/workflow/statuses/${statusId}/initial`,
+      { method: 'PUT' }
+    );
+  },
+
+  saveWorkflowTransition(
+    workspaceId: number,
+    projectId: number,
+    data: WorkflowTransitionRequest
+  ) {
+    return request<WorkflowTransition>(
+      `/workspaces/${workspaceId}/projects/${projectId}/workflow/transitions`,
+      {
+        method: 'PUT',
+        body: JSON.stringify(data),
+      }
+    );
+  },
+  saveWorkflowTransitionRules(
+    workspaceId: number,
+    projectId: number,
+    transitionId: number,
+    data: WorkflowTransitionRulesRequest
+  ) {
+    return request<WorkflowTransitionRules>(
+      `/workspaces/${workspaceId}/projects/${projectId}/workflow/transitions/${transitionId}/rules`,
+      {
+        method: 'PUT',
+        body: JSON.stringify(data),
+      }
+    );
+  },
+
+  listWorkflowApprovals(
+    workspaceId: number,
+    projectId: number,
+    issueId: number
+  ) {
+    return request<WorkflowApprovalRun[]>(
+      `/workspaces/${workspaceId}/projects/${projectId}/issues/${issueId}/workflow/approvals`
+    );
+  },
+
+  requestWorkflowApproval(
+    workspaceId: number,
+    projectId: number,
+    issueId: number,
+    transitionId: number
+  ) {
+    return request<WorkflowApprovalRun>(
+      `/workspaces/${workspaceId}/projects/${projectId}/issues/${issueId}/workflow/transitions/${transitionId}/request-approval`,
+      { method: 'POST' }
+    );
+  },
+
+  approveWorkflowStage(
+    workspaceId: number,
+    projectId: number,
+    issueId: number,
+    runId: number,
+    comment: string
+  ) {
+    return request<WorkflowApprovalRun>(
+      `/workspaces/${workspaceId}/projects/${projectId}/issues/${issueId}/workflow/approvals/${runId}/approve`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ comment }),
+      }
+    );
+  },
+
+  rejectWorkflowStage(
+    workspaceId: number,
+    projectId: number,
+    issueId: number,
+    runId: number,
+    comment: string
+  ) {
+    return request<WorkflowApprovalRun>(
+      `/workspaces/${workspaceId}/projects/${projectId}/issues/${issueId}/workflow/approvals/${runId}/reject`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ comment }),
+      }
+    );
+  },
+
   getKanbanSettings(workspaceId: number, projectId: number) {
     return request<KanbanSettings>(
       `/workspaces/${workspaceId}/projects/${projectId}/kanban-settings`
@@ -724,6 +1676,82 @@ export const api = {
       }
     );
   },
+  listKanbanBoards(workspaceId: number, projectId: number) {
+    return request<KanbanBoardList>(
+      `/workspaces/${workspaceId}/projects/${projectId}/kanban/boards`
+    );
+  },
+
+  createKanbanBoard(
+    workspaceId: number,
+    projectId: number,
+    board: KanbanBoardRequest
+  ) {
+    return request<KanbanBoard>(
+      `/workspaces/${workspaceId}/projects/${projectId}/kanban/boards`,
+      { method: 'POST', body: JSON.stringify(board) }
+    );
+  },
+
+  updateKanbanBoard(
+    workspaceId: number,
+    projectId: number,
+    boardId: number,
+    board: KanbanBoardRequest
+  ) {
+    return request<KanbanBoard>(
+      `/workspaces/${workspaceId}/projects/${projectId}/kanban/boards/${boardId}`,
+      { method: 'PUT', body: JSON.stringify(board) }
+    );
+  },
+
+  duplicateKanbanBoard(
+    workspaceId: number,
+    projectId: number,
+    boardId: number,
+    name: string
+  ) {
+    return request<KanbanBoard>(
+      `/workspaces/${workspaceId}/projects/${projectId}/kanban/boards/${boardId}/duplicate`,
+      { method: 'POST', body: JSON.stringify({ name }) }
+    );
+  },
+
+  deleteKanbanBoard(
+    workspaceId: number,
+    projectId: number,
+    boardId: number
+  ) {
+    return request<void>(
+      `/workspaces/${workspaceId}/projects/${projectId}/kanban/boards/${boardId}`,
+      { method: 'DELETE' }
+    );
+  },
+
+  selectKanbanBoard(
+    workspaceId: number,
+    projectId: number,
+    boardId: number
+  ) {
+    return request<KanbanBoardList>(
+      `/workspaces/${workspaceId}/projects/${projectId}/kanban/boards/${boardId}/select`,
+      { method: 'POST' }
+    );
+  },
+
+  moveKanbanIssue(
+    workspaceId: number,
+    projectId: number,
+    boardId: number,
+    issueId: number,
+    statusId: number
+  ) {
+    return request<Issue>(
+      `/workspaces/${workspaceId}/projects/${projectId}/kanban/boards/${boardId}/issues/${issueId}/move`,
+      { method: 'POST', body: JSON.stringify({ statusId }) }
+    );
+  },
+
   getBacklog(workspaceId: number, projectId: number) {
     return request<Issue[]>(
       `/workspaces/${workspaceId}/projects/${projectId}/backlog`

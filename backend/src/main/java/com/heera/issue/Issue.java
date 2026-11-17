@@ -1,9 +1,12 @@
 
 package com.heera.issue;
 
+import com.heera.workflow.WorkflowStatus;
+
 import jakarta.persistence.*;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 
 @Entity
 @Table(
@@ -34,6 +37,22 @@ import java.time.Instant;
         @Index(
             name = "idx_issues_backlog",
             columnList = "project_id, backlog_rank"
+        ),
+        @Index(
+            name = "idx_issues_workflow_status",
+            columnList = "workflow_status_id"
+        ),
+        @Index(
+            name = "idx_issues_fix_version",
+            columnList = "fix_version_id"
+        ),
+        @Index(
+            name = "idx_issues_affected_version",
+            columnList = "affected_version_id"
+        ),
+        @Index(
+            name = "idx_issues_due_date",
+            columnList = "project_id, due_date"
         )
     }
 )
@@ -61,6 +80,10 @@ public class Issue {
     @Column(nullable = false, length = 20)
     private String status = "OPEN";
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "workflow_status_id", nullable = false)
+    private WorkflowStatus workflowStatus;
+
     @Column(nullable = false, length = 20)
     private String priority = "MEDIUM";
 
@@ -87,6 +110,18 @@ public class Issue {
 
     @Column(name = "sprint_id")
     private Long sprintId;
+
+    @Column(name = "fix_version_id")
+    private Long fixVersionId;
+
+    @Column(name = "affected_version_id")
+    private Long affectedVersionId;
+
+    @Column(name = "start_date")
+    private LocalDate startDate;
+
+    @Column(name = "due_date")
+    private LocalDate dueDate;
 
     @Column(
         name = "created_at",
@@ -161,6 +196,21 @@ public class Issue {
         this.status = status;
     }
 
+    public void assignWorkflowStatus(WorkflowStatus workflowStatus) {
+        if (workflowStatus == null) {
+            throw new IllegalArgumentException(
+                    "Workflow status cannot be null"
+            );
+        }
+
+        this.workflowStatus = workflowStatus;
+        this.status = workflowStatus.getStatusKey();
+    }
+
+    public void changeWorkflowStatus(WorkflowStatus workflowStatus) {
+        assignWorkflowStatus(workflowStatus);
+    }
+
     public Long getId() {
         return id;
     }
@@ -191,6 +241,10 @@ public class Issue {
 
     public String getStatus() {
         return status;
+    }
+
+    public WorkflowStatus getWorkflowStatus() {
+        return workflowStatus;
     }
 
     public String getPriority() {
@@ -229,8 +283,35 @@ public class Issue {
         return sprintId;
     }
 
+    public Long getFixVersionId() {
+        return fixVersionId;
+    }
+
+    public Long getAffectedVersionId() {
+        return affectedVersionId;
+    }
+
+    public LocalDate getStartDate() {
+        return startDate;
+    }
+
+    public LocalDate getDueDate() {
+        return dueDate;
+    }
+
     public void assignToSprint(Long sprintId) {
         this.sprintId = sprintId;
+    }
+
+    public void updatePlanningDetails(
+            Long fixVersionId,
+            Long affectedVersionId,
+            LocalDate startDate,
+            LocalDate dueDate) {
+        this.fixVersionId = fixVersionId;
+        this.affectedVersionId = affectedVersionId;
+        this.startDate = startDate;
+        this.dueDate = dueDate;
     }
 
     public Instant getCreatedAt() {

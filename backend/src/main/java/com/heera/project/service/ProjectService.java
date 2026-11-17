@@ -9,6 +9,7 @@ import com.heera.workspace.WorkspaceMembership;
 import com.heera.workspace.WorkspaceMembershipRepository;
 import com.heera.workspace.WorkspaceRepository;
 import com.heera.issue.IssueRepository;
+import com.heera.workflow.service.WorkflowService;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -26,18 +27,22 @@ public class ProjectService {
     private final WorkspaceMembershipRepository membershipRepository;
     private final WorkspaceAdminPermissionRepository permissionRepository;
     private final IssueRepository issueRepository;
+    private final WorkflowService workflowService;
+
     public ProjectService(
             ProjectRepository projectRepository,
             WorkspaceRepository workspaceRepository,
             WorkspaceMembershipRepository membershipRepository,
             WorkspaceAdminPermissionRepository permissionRepository,
-            IssueRepository issueRepository) {
+            IssueRepository issueRepository,
+            WorkflowService workflowService) {
 
         this.projectRepository = projectRepository;
         this.workspaceRepository = workspaceRepository;
         this.membershipRepository = membershipRepository;
         this.permissionRepository = permissionRepository;
         this.issueRepository = issueRepository;
+        this.workflowService = workflowService;
     }
 
     @Transactional(readOnly = true)
@@ -83,7 +88,10 @@ public class ProjectService {
                 userId
         );
 
-        return projectRepository.save(project);
+        Project savedProject = projectRepository.save(project);
+        workflowService.createDefaultWorkflow(savedProject.getId());
+
+        return savedProject;
     }
 
     @Transactional
